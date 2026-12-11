@@ -26,11 +26,6 @@ paperless.reihungen.de {
 	reverse_proxy localhost:8000
 }
 
-photos.reihungen.de {
-	import cert
-	reverse_proxy localhost:2342
-}
-
 immich.reihungen.de {
 	import cert
 	reverse_proxy localhost:2283

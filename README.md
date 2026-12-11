@@ -152,21 +152,15 @@ only the dates change.
 The web UI is published on port `8000` and reached through caddy as
 `paperless.reihungen.de`.
 
-### photo (photoprism + mariadb)
-
-Photoprism, its MariaDB and the `photo.network` live in `containers/photo/`.
-The database is only reachable inside `photo.network`, so its credentials
-are kept inline. Only the admin password is a secret:
-
-```bash
-printf "*****" | sudo podman secret create photoprism_password -
-```
-
 ### immich (server + machine learning + postgres + valkey)
 
-Immich runs next to PhotoPrism and is meant to replace it some day. Its four
-containers and the `immich.network` live in `containers/immich/`. The database
-is only reachable inside `immich.network`, so its credentials are kept inline.
+Immich's four containers and the `immich.network` live in `containers/immich/`.
+The database is only reachable inside `immich.network`, so its credentials are
+kept inline.
+
+Replaced PhotoPrism in December 2026. The PhotoPrism units are kept in
+`containers/inactive/photo/`; its originals, phone uploads, sidecar files and a
+database dump are on rockrack in `/mnt/btrfs/backup/photoprism/`.
 
 ```bash
 sudo mkdir -p /var/data/immich/library /var/data/immich/postgres /etc/containers/systemd/immich
@@ -285,7 +279,7 @@ Adding a service:
 
 | Host  | Hostnames (`*.reihungen.de`)                                  |
 |-------|---------------------------------------------------------------|
-| core1 | core1 (hub), home, paperless, photos, immich, adguard, spoolman |
+| core1 | core1 (hub), home, paperless, immich, adguard, spoolman        |
 | core2 | core2 (hub), jellyfin, jellyseerr, radarr, sonarr, prowlarr, sabnzbd, www.lügen.eu |
 
 ### luegen (www.lügen.eu)
