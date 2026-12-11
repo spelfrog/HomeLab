@@ -222,6 +222,23 @@ phone needs the Thread credentials first: Android: Companion app → Settings �
 Troubleshooting → Sync Thread credentials, iOS: Thread integration → Configure →
 Send credentials to phone.
 
+`victoriametrics` stores Home Assistant's states long term, the retention is 7
+years (`-retentionPeriod=7y` in `victoriametrics.container`). It runs as uid
+1000 and has no login, so it only listens on loopback:
+
+```bash
+sudo mkdir -p /var/data/victoriametrics && sudo chown 1000:1000 /var/data/victoriametrics
+```
+
+In Home Assistant add the *InfluxDB* integration (Settings → Devices & Services)
+with version 1.x, URL `http://127.0.0.1:8428`, database `home_assistant`, user
+and password empty. The connection can only be set in the UI; entity filters
+are optional YAML under `influxdb:`. VictoriaMetrics speaks the InfluxDB write
+protocol and names each series `<measurement>_<field>`.
+
+The query UI is reached through an ssh tunnel:
+`ssh -L 8428:127.0.0.1:8428 core@192.168.2.13`, then `http://localhost:8428/vmui`.
+
 ### caddy
 
 Reverse proxy with the lego certificate, one instance per host. The unit is

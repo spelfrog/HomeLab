@@ -1,0 +1,33 @@
+[Unit]
+Description=VictoriaMetrics Container (long-term metrics storage for homeassistant)
+After=local-fs.target network-online.target
+Wants=network-online.target
+Before=homeassistant.service
+
+[Container]
+Image=docker.io/victoriametrics/victoria-metrics:latest
+ContainerName=victoriametrics
+AutoUpdate=registry
+
+# Runs as uid 1000, needs no capabilities and only writes to /storage
+User=1000
+Group=1000
+DropCapability=all
+NoNewPrivileges=true
+ReadOnly=true
+
+# No login, so loopback only. homeassistant (host network) writes to
+# http://127.0.0.1:8428 with its InfluxDB integration, the query UI is /vmui
+PublishPort=127.0.0.1:8428:8428
+
+Exec=-storageDataPath=/storage -retentionPeriod=7y
+
+# Time series data, owned by 1000:1000
+Volume=/var/data/victoriametrics:/storage:Z
+
+[Service]
+Restart=always
+TimeoutStartSec=900
+
+[Install]
+WantedBy=multi-user.target default.target
