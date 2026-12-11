@@ -1,0 +1,17 @@
+[Unit]
+Description=Valkey (Redis) for Immich
+After=local-fs.target network-online.target
+
+[Container]
+Image=docker.io/valkey/valkey:9
+ContainerName=immich-redis
+AutoUpdate=registry
+
+Network=immich.network
+
+[Service]
+Restart=always
+TimeoutStartSec=900
+
+[Install]
+WantedBy=multi-user.target default.target

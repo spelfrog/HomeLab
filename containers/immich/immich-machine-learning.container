@@ -1,0 +1,25 @@
+[Unit]
+Description=Immich Machine Learning
+After=local-fs.target network-online.target
+
+[Container]
+# Same tag as immich-server.container, both must run the same Immich version
+Image=ghcr.io/immich-app/immich-machine-learning:v3
+# The server reaches it under this name (its default URL is http://immich-machine-learning:3003)
+ContainerName=immich-machine-learning
+AutoUpdate=registry
+
+Network=immich.network
+
+Environment=TZ=Europe/Berlin
+Environment=MACHINE_LEARNING_MODEL_REVISION=v2
+
+# Downloaded models, safe to delete
+Volume=immich-model-cache:/cache
+
+[Service]
+Restart=always
+TimeoutStartSec=900
+
+[Install]
+WantedBy=multi-user.target default.target

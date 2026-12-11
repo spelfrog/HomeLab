@@ -106,6 +106,8 @@ filtering:
       answer: 192.168.2.13
     - domain: photos.reihungen.de
       answer: 192.168.2.13
+    - domain: immich.reihungen.de
+      answer: 192.168.2.13
     - domain: adguard.reihungen.de
       answer: 192.168.2.13
     - domain: spoolman.reihungen.de

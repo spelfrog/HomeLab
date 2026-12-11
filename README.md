@@ -162,6 +162,30 @@ are kept inline. Only the admin password is a secret:
 printf "*****" | sudo podman secret create photoprism_password -
 ```
 
+### immich (server + machine learning + postgres + valkey)
+
+Immich runs next to PhotoPrism and is meant to replace it some day. Its four
+containers and the `immich.network` live in `containers/immich/`. The database
+is only reachable inside `immich.network`, so its credentials are kept inline.
+
+```bash
+sudo mkdir -p /var/data/immich/library /var/data/immich/postgres /etc/containers/systemd/immich
+sudo cp immich* /etc/containers/systemd/immich/
+sudo systemctl daemon-reload
+sudo systemctl start immich-server    # brings up postgres, valkey and machine learning too
+```
+
+The web UI is published on port `2283` and reached through caddy as
+`immich.reihungen.de`. The first user who registers there becomes the admin.
+Hardware transcoding is off until it is selected in the admin page under
+*Video transcoding settings*; `/dev/dri/renderD128` is already passed in.
+
+Updates come from `podman-auto-update.timer`, the image tags decide what it may
+pull: `v3` follows every Immich 3.x release, `valkey:9` every 9.x release, the
+postgres tag is fixed and only gets rebuilds. A new Immich major version is a
+manual change of the tag in `immich-server.container` and
+`immich-machine-learning.container`, after reading its release notes.
+
 ### homeassistant (home assistant + otbr)
 
 `otbr` is the OpenThread Border Router for the Thread radio (SkyConnect / ZBT-1
@@ -244,7 +268,7 @@ Adding a service:
 
 | Host  | Hostnames (`*.reihungen.de`)                                  |
 |-------|---------------------------------------------------------------|
-| core1 | core1 (hub), home, paperless, photos, adguard, spoolman        |
+| core1 | core1 (hub), home, paperless, photos, immich, adguard, spoolman |
 | core2 | core2 (hub), jellyfin, jellyseerr, radarr, sonarr, prowlarr, sabnzbd, www.lügen.eu |
 
 ### luegen (www.lügen.eu)

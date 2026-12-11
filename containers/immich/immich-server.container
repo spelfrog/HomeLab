@@ -1,0 +1,36 @@
+[Unit]
+Description=Immich Server
+After=local-fs.target network-online.target immich-redis.service immich-postgres.service
+Requires=immich-redis.service immich-postgres.service
+# Not needed to run, but starting the server brings up the whole stack
+Wants=immich-machine-learning.service
+
+[Container]
+# v3 follows every Immich 3.x release. A new major version is a manual change here
+# and in immich-machine-learning.container, see README
+Image=ghcr.io/immich-app/immich-server:v3
+ContainerName=immich-server
+AutoUpdate=registry
+
+Network=immich.network
+
+PublishPort=2283:2283
+
+# For hardware transcoding, switched on in the admin settings
+AddDevice=/dev/dri/renderD128:/dev/dri/renderD128
+
+Environment=TZ=Europe/Berlin
+Environment=DB_HOSTNAME=immich-postgres
+Environment=DB_DATABASE_NAME=immich
+Environment=DB_USERNAME=postgres
+Environment=DB_PASSWORD=postgres
+Environment=REDIS_HOSTNAME=immich-redis
+
+Volume=/var/data/immich/library:/data:Z
+
+[Service]
+Restart=always
+TimeoutStartSec=900
+
+[Install]
+WantedBy=multi-user.target default.target

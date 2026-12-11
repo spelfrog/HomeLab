@@ -1,0 +1,29 @@
+[Unit]
+Description=PostgreSQL Database for Immich
+After=local-fs.target network-online.target
+
+[Container]
+# Fixed tag from Immich's docker-compose.yml, so auto-update only pulls rebuilds of it.
+# Change it only when an Immich release asks for another one.
+Image=ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0
+ContainerName=immich-postgres
+AutoUpdate=registry
+
+Network=immich.network
+
+ShmSize=128m
+
+# Only reachable inside immich.network, so the credentials are kept inline
+Environment=POSTGRES_DB=immich
+Environment=POSTGRES_USER=postgres
+Environment=POSTGRES_PASSWORD=postgres
+Environment=POSTGRES_INITDB_ARGS=--data-checksums
+
+Volume=/var/data/immich/postgres:/var/lib/postgresql/data:Z
+
+[Service]
+Restart=always
+TimeoutStartSec=900
+
+[Install]
+WantedBy=multi-user.target default.target
