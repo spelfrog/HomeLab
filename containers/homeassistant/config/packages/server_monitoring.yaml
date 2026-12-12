@@ -189,12 +189,12 @@ rest:
               100 * (1 - node_filesystem_avail_bytes{mountpoint=~"/var|/var/mnt/.*"}
                        / node_filesystem_size_bytes{mountpoint=~"/var|/var/mnt/.*"})
             ) > 90,
-            "what", "über 90 % voll")
+            "what", "is over 90 % full")
           or
           label_set(
             absent(node_filesystem_size_bytes{host="core2", mountpoint="/var/mnt/media"})
               and on (host) (up{job="node"} == 1),
-            "what", "nicht eingehängt"),
+            "what", "is not mounted"),
           "problem", " ", "host", "mountpoint", "what")
     scan_interval: 60
     sensor:
@@ -232,13 +232,13 @@ rest:
         label_join(
           label_set(
             max by (host, device) (smartctl_device_smart_status) == 0,
-            "what", "SMART-Status fehlgeschlagen")
+            "what", "fails its SMART health check")
           or
           label_set(
             sum by (host, device) (
               smartctl_device_attribute{attribute_value_type="raw", attribute_id=~"5|197|198"}
             ) > 0,
-            "what", "hat defekte Sektoren"),
+            "what", "has bad sectors"),
           "problem", " ", "host", "device", "what")
     scan_interval: 60
     sensor:
@@ -260,11 +260,11 @@ rest:
         label_join(
           label_set(
             max by (host, name) (node_systemd_unit_state{state="failed"}) == 1,
-            "what", "fehlgeschlagen")
+            "what", "has failed")
           or
           label_set(
             max by (host, name) (increase(node_systemd_service_restart_total[15m])) > 3,
-            "what", "startet immer wieder neu"),
+            "what", "keeps restarting"),
           "problem", " ", "host", "name", "what")
     scan_interval: 60
     sensor:
@@ -298,58 +298,58 @@ rest:
 # 10 minutes. Details in the blueprint.
 automation:
   - id: server_alert_hosts
-    alias: "Server: Host meldet keine Daten"
-    description: Ein Exporter (node, podman, smart) von core1 oder core2 liefert seit 5 Minuten keine Daten.
+    alias: "Server: Host not reporting"
+    description: An exporter (node, podman, smart) of core1 or core2 has delivered no data for 5 minutes.
     use_blueprint:
       path: homelab/server_alert.yaml
       input:
         sensor: sensor.server_alert_hosts
-        title: Host meldet keine Daten
+        title: Host not reporting
 
   - id: server_alert_disk_space
-    alias: "Server: Festplatte fast voll"
-    description: /var oder eine Platte unter /var/mnt ist über 90 % voll, oder die Medienplatte von core2 ist nicht eingehängt.
+    alias: "Server: Disk almost full"
+    description: /var or a disk below /var/mnt is over 90 % full, or the media disk of core2 is not mounted.
     use_blueprint:
       path: homelab/server_alert.yaml
       input:
         sensor: sensor.server_alert_disk_space
-        title: Festplatte fast voll
+        title: Disk almost full
 
   - id: server_alert_cpu_temperature
-    alias: "Server: CPU zu heiß"
-    description: CPU-Temperatur seit 10 Minuten über 85 °C.
+    alias: "Server: CPU too hot"
+    description: CPU temperature above 85 °C for 10 minutes.
     use_blueprint:
       path: homelab/server_alert.yaml
       input:
         sensor: sensor.server_alert_cpu_temperature
-        title: CPU über 85 °C
+        title: CPU above 85 °C
         delay_minutes: 10
 
   - id: server_alert_smart
-    alias: "Server: SMART-Problem"
-    description: Eine Festplatte besteht ihren SMART-Selbsttest nicht oder hat defekte Sektoren. Welche Platte sdb oder sdc ist, zeigt lsblk -o NAME,SERIAL auf core2.
+    alias: "Server: SMART problem"
+    description: A disk fails its SMART health check or has bad sectors. Which disk sdb or sdc is, shows lsblk -o NAME,SERIAL on core2.
     use_blueprint:
       path: homelab/server_alert.yaml
       input:
         sensor: sensor.server_alert_smart
-        title: SMART-Problem
+        title: SMART problem
 
   # The id dates from when this alert watched containers. It stays, because the label and
   # the category of the automation in Home Assistant hang on it.
   - id: server_alert_containers
-    alias: "Server: Dienst fehlgeschlagen"
-    description: Ein systemd-Dienst (auch jeder Container) ist fehlgeschlagen oder wurde in 15 Minuten mehr als 3-mal neu gestartet.
+    alias: "Server: Service failed"
+    description: A systemd service (every container is one) has failed or was restarted more than 3 times in 15 minutes.
     use_blueprint:
       path: homelab/server_alert.yaml
       input:
         sensor: sensor.server_alert_services
-        title: Dienst fehlgeschlagen
+        title: Service failed
 
   - id: server_alert_usb_smart_reading
-    alias: "Server: SMART-Messung der USB-Platten fehlt"
-    description: Die letzte gelungene SMART-Messung einer USB-Platte von core2 ist älter als 9 Tage.
+    alias: "Server: USB disk SMART reading missing"
+    description: The last good SMART reading of a USB disk of core2 is older than 9 days.
     use_blueprint:
       path: homelab/server_alert.yaml
       input:
         sensor: sensor.server_alert_usb_smart_reading
-        title: SMART-Messung der USB-Platten fehlt
+        title: USB disk SMART reading missing

@@ -284,12 +284,12 @@ nowhere else; the gauges of the dashboard turn red at the same values.
 
 | Alert (names start with *Server:*)  | Reports                                                                                   |
 |-------------------------------------|-------------------------------------------------------------------------------------------|
-| Host meldet keine Daten             | an exporter of core1 or core2 cannot be scraped                                           |
-| Festplatte fast voll                | `/var` or anything mounted below `/var/mnt` is over 90 % full, or the media volume of core2 is not mounted |
-| CPU zu heiß                         | CPU temperature above 85 °C, here for 10 minutes                                          |
-| SMART-Problem                       | a disk fails its SMART health check or has bad sectors (attributes 5, 197, 198)           |
-| Dienst fehlgeschlagen               | a systemd service is `failed` or was restarted more than 3 times in 15 minutes; every container is a service |
-| SMART-Messung der USB-Platten fehlt | the last good weekly reading of a USB disk is older than 9 days                           |
+| Host not reporting                  | an exporter of core1 or core2 cannot be scraped                                           |
+| Disk almost full                    | `/var` or anything mounted below `/var/mnt` is over 90 % full, or the media volume of core2 is not mounted |
+| CPU too hot                         | CPU temperature above 85 °C, here for 10 minutes                                          |
+| SMART problem                       | a disk fails its SMART health check or has bad sectors (attributes 5, 197, 198)           |
+| Service failed                      | a systemd service is `failed` or was restarted more than 3 times in 15 minutes; every container is a service |
+| USB disk SMART reading missing      | the last good weekly reading of a USB disk is older than 9 days                           |
 
 The messages go to `notify.raphael` through the Telegram bot that is already set
 up in Home Assistant. Every alert works the same way:
@@ -302,7 +302,7 @@ up in Home Assistant. Every alert works the same way:
 What does not send anything:
 
 - A sensor without an answer from VictoriaMetrics. That is neither a problem nor solved.
-- An all-clear while *Host meldet keine Daten* is active. The problems of a host
+- An all-clear while *Host not reporting* is active. The problems of a host
   that delivers no data are missing from the answers, not solved.
 
 Every 15 minutes each alert also checks for a problem that nobody was told

@@ -96,11 +96,17 @@ conditions:
 actions:
   - variables:
       reported: "{{ state_attr(sensor, 'result') | default([], true) | map(attribute='metric.problem') | sort | list }}"
-  - action: notify.send_message
-    target:
-      entity_id: !input notify_entity
+      # The messages are Telegram HTML: one line per problem, its first word (the host) bold
+      problem_lines: &problem_lines >-
+        {%- for problem in reported -%}
+        {%- set words = (problem | replace('&', '&amp;') | replace('<', '&lt;')).split(' ', 1) -%}
+        • <b>{{ words[0] }}</b> {{ words[1:] | join }}{{ "\n" if not loop.last }}
+        {%- endfor -%}
+  - action: telegram_bot.send_message
     data:
-      message: "Server: {{ title }}\n{{ reported | join('\n') }}"
+      entity_id: !input notify_entity
+      parse_mode: html
+      message: "🔴 <b>{{ title }}</b>\n{{ problem_lines }}"
 
   - repeat:
       sequence:
@@ -127,17 +133,18 @@ actions:
           then:
             - variables:
                 reported: "{{ state_attr(sensor, 'result') | default([], true) | map(attribute='metric.problem') | sort | list }}"
-            - action: notify.send_message
-              target:
-                entity_id: !input notify_entity
+                problem_lines: *problem_lines
+            - action: telegram_bot.send_message
               data:
-                message: "Server: {{ title }} (geändert)\n{{ reported | join('\n') }}"
+                entity_id: !input notify_entity
+                parse_mode: html
+                message: "🟠 <b>{{ title }}</b> (changed)\n{{ problem_lines }}"
       until:
         - condition: template
           value_template: "{{ wait.trigger.id == 'over' }}"
 
-  - action: notify.send_message
-    target:
-      entity_id: !input notify_entity
+  - action: telegram_bot.send_message
     data:
-      message: "Server: Entwarnung für „{{ title }}“"
+      entity_id: !input notify_entity
+      parse_mode: html
+      message: "🟢 <b>Resolved:</b> {{ title }}"
