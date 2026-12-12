@@ -305,8 +305,11 @@ What does not send anything:
 - An all-clear while *Host meldet keine Daten* is active. The problems of a host
   that delivers no data are missing from the answers, not solved.
 
-After a restart of Home Assistant a problem that still exists is reported once
-more, and an all-clear that would have been due during the restart is not sent.
+Every 15 minutes each alert also checks for a problem that nobody was told
+about. That is the case after a restart of Home Assistant, after a reload of a
+changed alert, and after switching an alert off and on: a problem that still
+exists is then reported once more, and an all-clear that would have been due in
+between is not sent.
 
 Limits: if core1 is down nothing can alert, because Home Assistant and
 VictoriaMetrics run there. A service that was stopped by hand is not reported.

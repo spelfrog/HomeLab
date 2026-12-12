@@ -19,18 +19,22 @@ blueprint:
       name: Title of the message
       selector:
         text:
-    delay:
-      name: How long a problem (or a changed list) has to last before it is sent
-      default:
-        minutes: 5
+    delay_minutes:
+      name: Minutes a problem (or a changed list) has to last before it is sent
+      default: 5
       selector:
-        duration:
-    clear_delay:
-      name: How long the sensor has to stay at 0 before the all-clear is sent
-      default:
-        minutes: 10
+        number:
+          min: 0
+          max: 120
+          unit_of_measurement: min
+    clear_delay_minutes:
+      name: Minutes the sensor has to stay at 0 before the all-clear is sent
+      default: 10
       selector:
-        duration:
+        number:
+          min: 0
+          max: 120
+          unit_of_measurement: min
     hosts_sensor:
       name: Alert sensor "hosts"
       description: >-
@@ -52,6 +56,10 @@ blueprint:
 # One run lasts from the first message to the all-clear. Triggers during a run are ignored.
 mode: single
 max_exceeded: silent
+# The second trigger below leaves a "condition not met" entry every 15 minutes. Keep enough
+# entries that the last real runs stay visible under "Traces".
+trace:
+  stored_traces: 20
 
 trigger_variables:
   sensor: !input sensor
@@ -59,24 +67,31 @@ variables:
   sensor: !input sensor
   hosts_sensor: !input hosts_sensor
   title: !input title
+  delay_minutes: !input delay_minutes
 
 triggers:
-  # An unavailable sensor counts as "no problem" here, so a problem that is there when the
-  # sensor comes back (Home Assistant start, rest.reload) is sent after the delay as well.
+  # The normal way: problems appear and stay. An unavailable sensor counts as "no problem"
+  # here, so a problem that is there when the sensor comes back is sent after the delay too.
   - trigger: template
     value_template: "{{ states(sensor) | int(0) > 0 }}"
-    for: !input delay
-  # The trigger above only fires on a change. These two cover a problem that already exists
-  # when the automation is loaded: after a start of Home Assistant, and after a reload of a
-  # changed automation. Both end a run that was waiting, so the problem is sent once more.
-  - trigger: homeassistant
-    event: start
-  - trigger: event
-    event_type: automation_reloaded
+    for:
+      minutes: !input delay_minutes
+  # The trigger above only fires on a change from "no problem" to "problem". It misses a
+  # problem that already exists when this automation is loaded: start of Home Assistant,
+  # reload after a change, switching it off and on, renaming it. All of those also end a run
+  # that was waiting for the all-clear. This check picks such a problem up again.
+  - trigger: time_pattern
+    id: check
+    minutes: "/15"
 
 conditions:
   - condition: template
     value_template: "{{ states(sensor) | int(0) > 0 }}"
+  # The check must not send a problem that has just appeared; that is the first trigger's job
+  - condition: template
+    value_template: >-
+      {{ trigger.id != 'check'
+         or now() - states[sensor].last_changed >= timedelta(minutes=delay_minutes) }}
 
 actions:
   - variables:
@@ -96,14 +111,16 @@ actions:
             - trigger: template
               id: over
               value_template: "{{ states(sensor) == '0' and states(hosts_sensor) == '0' }}"
-              for: !input clear_delay
+              for:
+                minutes: !input clear_delay_minutes
             # Still problems, but other ones than in the last message
             - trigger: template
               id: changed
               value_template: >-
                 {{ states(sensor) | int(0) > 0
                    and state_attr(sensor, 'result') | default([], true) | map(attribute='metric.problem') | sort | list != reported }}
-              for: !input delay
+              for:
+                minutes: !input delay_minutes
         - if:
             - condition: template
               value_template: "{{ wait.trigger.id == 'changed' }}"

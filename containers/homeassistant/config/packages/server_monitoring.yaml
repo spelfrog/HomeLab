@@ -323,8 +323,7 @@ automation:
       input:
         sensor: sensor.server_alert_cpu_temperature
         title: CPU über 85 °C
-        delay:
-          minutes: 10
+        delay_minutes: 10
 
   - id: server_alert_smart
     alias: "Server: SMART-Problem"
