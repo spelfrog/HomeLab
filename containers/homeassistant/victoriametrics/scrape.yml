@@ -26,8 +26,9 @@ scrape_configs:
         labels:
           host: core2
 
-  # SMART data of the internal SSDs (sda). The USB disks of core2 are left out on purpose:
-  # any SMART query wakes them from sleep.
+  # SMART data of the internal SSDs (sda). The USB disks of core2 are not polled, any SMART
+  # query wakes them from sleep. Their weekly reading arrives through the node job, as a text
+  # file written by system/usb-smart-read.
   - job_name: smart
     scrape_interval: 5m
     static_configs:

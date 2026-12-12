@@ -145,10 +145,10 @@
       ]
     },
     {
-      "title": "Disk health (SMART, internal SSDs)",
+      "title": "Disk health (SMART)",
       "panels": [
         {
-          "title": "SSD temperature",
+          "title": "Disk temperature",
           "width": 6,
           "expr": [
             "smartctl_device_temperature{temperature_type=\"current\"}"
@@ -156,7 +156,8 @@
           "alias": [
             "{{host}} {{device}}"
           ],
-          "unit": "°C"
+          "unit": "°C",
+          "description": "The USB disks of core2 (sdb, sdc) are read once a week, Sunday 12:00, because every SMART query wakes them. Their line is flat between readings. Their temperature is the one at the moment of the reading."
         },
         {
           "title": "SMART health check",
@@ -167,7 +168,7 @@
           "alias": [
             "{{host}} {{device}}"
           ],
-          "description": "1 = passed, 0 = the disk reports a failure."
+          "description": "1 = passed, 0 = the disk reports a failure. The USB disks of core2 (sdb, sdc) are read once a week, Sunday 12:00, because every SMART query wakes them. Their line is flat between readings."
         },
         {
           "title": "Reallocated sectors",
@@ -192,7 +193,18 @@
           "description": "Blocks the disk could not read. Anything above 0 deserves a look."
         },
         {
-          "title": "Spare blocks left",
+          "title": "Power-on time",
+          "width": 6,
+          "expr": [
+            "smartctl_device_power_on_seconds / 3600"
+          ],
+          "alias": [
+            "{{host}} {{device}}"
+          ],
+          "unit": "hours"
+        },
+        {
+          "title": "SSD spare blocks left",
           "width": 6,
           "expr": [
             "smartctl_device_attribute{attribute_id=\"232\",attribute_value_type=\"raw\"}"
@@ -201,18 +213,30 @@
             "{{host}} {{device}}"
           ],
           "unit": "%",
-          "description": "Reserve the SSD keeps for replacing worn blocks (attribute 232). It starts at 100."
+          "description": "Reserve the internal SSDs keep for replacing worn blocks (attribute 232). It starts at 100."
         },
         {
-          "title": "Power-on time",
+          "title": "USB disks: head load cycles",
           "width": 6,
           "expr": [
-            "smartctl_device_power_on_seconds / 3600 / 24 / 365"
+            "smartctl_device_attribute{attribute_id=\"193\",attribute_value_type=\"raw\"}"
           ],
           "alias": [
             "{{host}} {{device}}"
           ],
-          "unit": "years"
+          "description": "How often a hard disk parked its heads, which happens on every spin-down. 2.5 inch disks are typically rated for about 600,000."
+        },
+        {
+          "title": "Age of the last USB SMART reading",
+          "width": 6,
+          "expr": [
+            "(time() - usb_smart_last_read_timestamp_seconds) / 86400"
+          ],
+          "alias": [
+            "{{host}} {{device}}"
+          ],
+          "unit": "days",
+          "description": "Normally between 0 and 7. More than 7 means the weekly reading (usb-smart-read.timer on core2) failed or did not run."
         }
       ]
     },

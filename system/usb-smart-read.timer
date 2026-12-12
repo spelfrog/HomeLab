@@ -1,0 +1,10 @@
+[Unit]
+Description=Weekly SMART reading of the USB hard disks
+
+[Timer]
+OnCalendar=Sun 12:00 Europe/Berlin
+# Catch up after boot if the host was off on Sunday noon
+Persistent=true
+
+[Install]
+WantedBy=timers.target

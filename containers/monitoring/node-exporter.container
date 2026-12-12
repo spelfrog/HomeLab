@@ -21,7 +21,9 @@ SecurityLabelDisable=true
 Volume=/:/host:ro,rslave
 # Device names and models for the disk metrics
 Volume=/run/udev/data:/run/udev/data:ro
-Exec=--path.rootfs=/host --web.listen-address=:9100
+# Metrics written by scripts on the host as *.prom files, on core2 by system/usb-smart-read
+Volume=/var/lib/node-exporter/textfile:/textfile:ro
+Exec=--path.rootfs=/host --web.listen-address=:9100 --collector.textfile.directory=/textfile
 
 [Service]
 Restart=always

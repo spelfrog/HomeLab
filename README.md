@@ -298,8 +298,13 @@ containers, not the rootless ones on core2 (luegen).
 
 The smartctl exporter runs as root with only the `SYS_RAWIO` capability and only
 `/dev/sda` passed in, and it does not scan for other disks. The USB disks of
-core2 are left out on purpose: their USB bridge spins the disk up for any SMART
-query, even the "are you asleep" check, so polling them would end their sleep.
+core2 must not be polled: their USB bridge spins the disk up for any SMART
+query, even the "are you asleep" check, so polling would end their sleep. They
+get one planned reading per week instead, see
+[usb-smart-read](#usb-smart-read-core2). It reaches VictoriaMetrics through
+node-exporter's textfile collector, which serves every `*.prom` file in
+`/var/lib/node-exporter/textfile` (create the directory on every host:
+`sudo mkdir -p /var/lib/node-exporter/textfile`).
 
 A new host needs the three units and three more targets in `scrape.yml`.
 
@@ -417,6 +422,26 @@ sudo chown 1000:1000 /var/mnt/media/
 ```bash
 sudo systemctl enable --now lego.timer
 sudo systemctl enable --now caddy-reload.path
+```
+
+### usb-smart-read (core2)
+
+Reads the SMART data of the USB hard disks once a week, Sunday 12:00
+Europe/Berlin (`Persistent=true`: a missed run is caught up after boot). Not
+more often, because every reading wakes the disks. The script finds the disks
+by transport (usb, rotational), runs `smartctl` from the smartctl-exporter
+image and writes `/var/lib/node-exporter/textfile/usb_smart.prom` with the
+metric names of the smartctl exporter. If a disk cannot be read, its previous
+values stay and `usb_smart_last_read_success` is 0.
+
+```bash
+sudo cp usb-smart-read /usr/local/bin/ && sudo chmod 755 /usr/local/bin/usb-smart-read
+sudo restorecon /usr/local/bin/usb-smart-read
+sudo cp usb-smart-read.service usb-smart-read.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now usb-smart-read.timer
+# reading by hand, wakes the disks
+sudo systemctl start usb-smart-read.service
 ```
 
 ## Storage

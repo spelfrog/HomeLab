@@ -1,0 +1,6 @@
+[Unit]
+Description=Read SMART data of the USB hard disks (wakes them, so only run weekly)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/usb-smart-read

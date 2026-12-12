@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# Reads the SMART data of the USB hard disks once and writes it as Prometheus metrics for
+# the textfile collector of node-exporter.
+#
+# Run by usb-smart-read.timer once a week, not continuously: the USB bridge of these disks
+# (WD Elements) spins the disk up for every SMART command, even for the "are you asleep?"
+# check of smartctl -n standby. Every run of this script therefore wakes the disks.
+#
+# By hand:  sudo systemctl start usb-smart-read.service
+set -uo pipefail
+
+STATE_DIR=/var/lib/usb-smart-read
+TEXTFILE=/var/lib/node-exporter/textfile/usb_smart.prom
+IMAGE=quay.io/prometheuscommunity/smartctl-exporter:latest
+
+mkdir -p "$STATE_DIR" "$(dirname "$TEXTFILE")"
+now=$(date +%s)
+
+# Turns the JSON output of smartctl into metrics with the names of the smartctl exporter.
+JQ_METRICS='
+def esc: tostring | gsub("\\\\"; "\\\\") | gsub("\""; "\\\"");
+def id: "device=\"\($dev)\",serial_number=\"\($serial)\"";
+"smartctl_device{\(id),interface=\"sat\",protocol=\"ATA\",model_family=\"\(.model_family // "unknown" | esc)\",model_name=\"\(.model_name // "unknown" | esc)\",firmware_version=\"\(.firmware_version // "unknown" | esc)\"} 1",
+"smartctl_device_smartctl_exit_status{\(id)} \(.smartctl.exit_status // 0)",
+"smartctl_device_smart_status{\(id)} \(if .smart_status.passed then 1 else 0 end)",
+(select(.temperature.current != null) | "smartctl_device_temperature{\(id),temperature_type=\"current\"} \(.temperature.current)"),
+(select(.power_on_time.hours != null) | "smartctl_device_power_on_seconds{\(id)} \(.power_on_time.hours * 3600)"),
+(select(.power_cycle_count != null) | "smartctl_device_power_cycle_count{\(id)} \(.power_cycle_count)"),
+(.ata_smart_attributes.table[]? as $a
+  | ({raw: $a.raw.value, value: $a.value, worst: $a.worst, thresh: $a.thresh} | to_entries[] | select(.value != null)) as $v
+  | "smartctl_device_attribute{\(id),attribute_id=\"\($a.id)\",attribute_name=\"\($a.name | esc)\",attribute_flags_short=\"\($a.flags.string // "" | gsub(" "; "") | esc)\",attribute_value_type=\"\($v.key)\"} \($v.value)"),
+"usb_smart_last_read_timestamp_seconds{\(id)} \($now)"
+'
+
+failed=0
+# USB hard disks: transport usb and rotational. The serial number identifies a disk,
+# because sdb/sdc can swap after a reboot. lsblk takes all of this from sysfs and udev.
+while read -r dev tran rota serial; do
+  [ "$tran" = usb ] && [ "$rota" = 1 ] && [ -n "$serial" ] || continue
+
+  echo "$dev ($serial): reading SMART data"
+  # One file per disk with its latest good reading, and one with the result of this attempt.
+  # A failed attempt keeps the values of the previous reading.
+  # --log-driver none: otherwise podman copies the whole JSON answer into the journal
+  json=$(podman run --rm --log-driver none --user root --cap-drop all --cap-add SYS_RAWIO --device "/dev/$dev" \
+    --entrypoint smartctl "$IMAGE" --json -a "/dev/$dev" < /dev/null)
+  # smartctl sets exit bits for many harmless things, so judge by the content
+  if jq -e '.smart_status.passed != null' <<< "$json" > /dev/null 2>&1 \
+    && jq -r --arg dev "$dev" --arg serial "$serial" --argjson now "$now" "$JQ_METRICS" <<< "$json" > "$STATE_DIR/$serial.values.tmp"; then
+    mv "$STATE_DIR/$serial.values.tmp" "$STATE_DIR/$serial.values"
+    ok=1
+  else
+    echo "$dev ($serial): smartctl gave no usable answer, keeping the previous values" >&2
+    rm -f "$STATE_DIR/$serial.values.tmp"
+    ok=0
+    failed=1
+  fi
+  echo "usb_smart_last_read_success{device=\"$dev\",serial_number=\"$serial\"} $ok" > "$STATE_DIR/$serial.result"
+done < <(lsblk -d -n -o NAME,TRAN,ROTA,SERIAL)
+
+# One text file with all disks, written in one step so that node-exporter never sees half
+# a file. Sorted, because all lines of one metric have to be together.
+if ls "$STATE_DIR"/*.result > /dev/null 2>&1; then
+  sort "$STATE_DIR"/*.values "$STATE_DIR"/*.result 2>/dev/null > "$TEXTFILE.tmp" \
+    && chmod 644 "$TEXTFILE.tmp" && mv "$TEXTFILE.tmp" "$TEXTFILE"
+fi
+exit "$failed"
