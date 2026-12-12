@@ -1,0 +1,139 @@
+# ---- BEGIN server alerts (from the HomeLab repo, containers/homeassistant/config/automations_server.yaml) ----
+# Telegram alerts for core1 and core2. Deployed as a block at the end of
+# /var/config/homeassistant/automations.yaml, between the BEGIN and END lines.
+#
+# Every automation watches one "Server alert ..." text sensor (rest.yaml, block "host
+# metrics"): "ok", or the list of what is wrong. All six work the same way:
+#   - the new text has to stay for 5 minutes (CPU temperature: 10) before anything is sent
+#   - a problem text sends the problem message, also when the list changes
+#   - "ok" sends the all-clear, but only when the text before was a problem
+#   - unavailable/unknown never sends anything. After such a gap (restart of Home Assistant
+#     or VictoriaMetrics) a problem that still exists is reported once more, and an
+#     all-clear that happened during the gap is not sent.
+- id: server_alert_disk_space
+  alias: 'Server: Festplatte fast voll'
+  description: Meldet per Telegram, wenn /var auf core1 oder core2 oder eine Platte unter /var/mnt (Medienplatte von core2) seit 5 Minuten über 90 % belegt ist, und wenn es wieder darunter liegt.
+  triggers:
+  - trigger: state
+    entity_id: sensor.server_alert_disk_space
+    not_to:
+    - unavailable
+    - unknown
+    for:
+      minutes: 5
+  conditions:
+  - condition: template
+    value_template: "{{ trigger.from_state is not none and trigger.to_state.state != trigger.from_state.state and (trigger.to_state.state != 'ok' or trigger.from_state.state not in ['ok', 'unavailable', 'unknown']) }}"
+  actions:
+  - action: notify.send_message
+    target:
+      entity_id: notify.raphael
+    data:
+      message: "{% if trigger.to_state.state == 'ok' %}Server: Entwarnung, alle Festplatten wieder unter 90 %.{% else %}Server: Festplatte über 90 % voll: {{ trigger.to_state.state }}. Aktuell: core1 {{ states('sensor.core1_disk_usage') }} %, core2 {{ states('sensor.core2_disk_usage') }} %, core2 Medien {{ states('sensor.core2_disk_usage_media') }} %.{% endif %}"
+  mode: queued
+- id: server_alert_smart
+  alias: 'Server: SMART-Problem'
+  description: Meldet per Telegram, wenn eine Festplatte ihren SMART-Selbsttest nicht besteht oder defekte Sektoren hat (neu zugewiesen, wartend oder nicht korrigierbar). Die SSDs werden alle 5 Minuten gelesen, die USB-Platten von core2 einmal pro Woche.
+  triggers:
+  - trigger: state
+    entity_id: sensor.server_alert_smart
+    not_to:
+    - unavailable
+    - unknown
+    for:
+      minutes: 5
+  conditions:
+  - condition: template
+    value_template: "{{ trigger.from_state is not none and trigger.to_state.state != trigger.from_state.state and (trigger.to_state.state != 'ok' or trigger.from_state.state not in ['ok', 'unavailable', 'unknown']) }}"
+  actions:
+  - action: notify.send_message
+    target:
+      entity_id: notify.raphael
+    data:
+      message: "{% if trigger.to_state.state == 'ok' %}Server: Entwarnung, SMART-Werte aller Festplatten wieder in Ordnung.{% else %}Server: SMART-Problem: {{ trigger.to_state.state }}{% endif %}"
+  mode: queued
+- id: server_alert_cpu_temperature
+  alias: 'Server: CPU zu heiß'
+  description: Meldet per Telegram, wenn die CPU-Temperatur von core1 oder core2 seit 10 Minuten über 85 °C liegt, und wenn sie wieder darunter liegt.
+  triggers:
+  - trigger: state
+    entity_id: sensor.server_alert_cpu_temperature
+    not_to:
+    - unavailable
+    - unknown
+    for:
+      minutes: 10
+  conditions:
+  - condition: template
+    value_template: "{{ trigger.from_state is not none and trigger.to_state.state != trigger.from_state.state and (trigger.to_state.state != 'ok' or trigger.from_state.state not in ['ok', 'unavailable', 'unknown']) }}"
+  actions:
+  - action: notify.send_message
+    target:
+      entity_id: notify.raphael
+    data:
+      message: "{% if trigger.to_state.state == 'ok' %}Server: Entwarnung, CPU-Temperatur wieder unter 85 °C.{% else %}Server: CPU-Temperatur seit 10 Minuten über 85 °C: {{ trigger.to_state.state }}. Aktuell: core1 {{ states('sensor.core1_cpu_temperature') }} °C, core2 {{ states('sensor.core2_cpu_temperature') }} °C.{% endif %}"
+  mode: queued
+- id: server_alert_hosts
+  alias: 'Server: Host meldet keine Daten'
+  description: Meldet per Telegram, wenn VictoriaMetrics seit 5 Minuten einen Exporter (node, podman, smart) von core1 oder core2 nicht mehr abfragen kann. Fällt core1 selbst aus, kann nichts gemeldet werden, weil Home Assistant dort läuft.
+  triggers:
+  - trigger: state
+    entity_id: sensor.server_alert_hosts
+    not_to:
+    - unavailable
+    - unknown
+    for:
+      minutes: 5
+  conditions:
+  - condition: template
+    value_template: "{{ trigger.from_state is not none and trigger.to_state.state != trigger.from_state.state and (trigger.to_state.state != 'ok' or trigger.from_state.state not in ['ok', 'unavailable', 'unknown']) }}"
+  actions:
+  - action: notify.send_message
+    target:
+      entity_id: notify.raphael
+    data:
+      message: "{% if trigger.to_state.state == 'ok' %}Server: Entwarnung, alle Hosts melden wieder Daten.{% else %}Server: Seit 5 Minuten keine Messdaten von: {{ trigger.to_state.state }}{% endif %}"
+  mode: queued
+- id: server_alert_containers
+  alias: 'Server: Container läuft nicht'
+  description: Meldet per Telegram, wenn ein Container, der in den letzten 24 Stunden länger als eine Stunde lief, seit 5 Minuten nicht mehr läuft. Ein absichtlich entfernter Container wird einen Tag lang gemeldet und dann vergessen.
+  triggers:
+  - trigger: state
+    entity_id: sensor.server_alert_containers
+    not_to:
+    - unavailable
+    - unknown
+    for:
+      minutes: 5
+  conditions:
+  - condition: template
+    value_template: "{{ trigger.from_state is not none and trigger.to_state.state != trigger.from_state.state and (trigger.to_state.state != 'ok' or trigger.from_state.state not in ['ok', 'unavailable', 'unknown']) }}"
+  actions:
+  - action: notify.send_message
+    target:
+      entity_id: notify.raphael
+    data:
+      message: "{% if trigger.to_state.state == 'ok' %}Server: Entwarnung, alle Container laufen wieder.{% else %}Server: Container läuft seit 5 Minuten nicht: {{ trigger.to_state.state }}{% endif %}"
+  mode: queued
+- id: server_alert_usb_smart_reading
+  alias: 'Server: SMART-Messung der USB-Platten fehlt'
+  description: Meldet per Telegram, wenn die wöchentliche SMART-Messung der USB-Platten von core2 (sonntags 12 Uhr) älter als 9 Tage ist oder der letzte Versuch fehlgeschlagen ist.
+  triggers:
+  - trigger: state
+    entity_id: sensor.server_alert_usb_smart_reading
+    not_to:
+    - unavailable
+    - unknown
+    for:
+      minutes: 5
+  conditions:
+  - condition: template
+    value_template: "{{ trigger.from_state is not none and trigger.to_state.state != trigger.from_state.state and (trigger.to_state.state != 'ok' or trigger.from_state.state not in ['ok', 'unavailable', 'unknown']) }}"
+  actions:
+  - action: notify.send_message
+    target:
+      entity_id: notify.raphael
+    data:
+      message: "{% if trigger.to_state.state == 'ok' %}Server: Entwarnung, SMART-Messung der USB-Platten wieder aktuell.{% else %}Server: SMART-Messung der USB-Platten: {{ trigger.to_state.state }}{% endif %}"
+  mode: queued
+# ---- END server alerts ----

@@ -123,3 +123,174 @@
       availability: "{{ value_json.data.result | default([]) | selectattr('metric.host', 'eq', 'core2') | list | count > 0 }}"
       icon: mdi:docker
       state_class: measurement
+
+# ---------------------------------------------------------------------------------------
+# Sensors for the server alerts (automations "Server: ..." in automations.yaml, repo copy
+# containers/homeassistant/config/automations_server.yaml).
+#
+# Each "Server alert ..." sensor is a text: "ok", or the list of what is wrong. The
+# automations send one Telegram message when the text changes. The lists are built here
+# from all results of a query, so a new disk or container is covered without a change.
+# A sensor is unavailable (and then triggers nothing) when VictoriaMetrics does not answer
+# or a host is missing from the answer. A host that stops reporting is its own alert.
+# ---------------------------------------------------------------------------------------
+
+# Hosts reporting: every exporter of a host (node, podman, smart) was scraped successfully
+- resource: "http://127.0.0.1:8428/api/v1/query"
+  params:
+    query: 'up'
+  scan_interval: 60
+  timeout: 10
+  binary_sensor:
+    - name: "core1 Reporting"
+      unique_id: host_core1_reporting
+      value_template: '{% set h = value_json.data.result | default([]) | selectattr(''metric.host'', ''eq'', ''core1'') | list %}{{ h | count > 0 and h | selectattr(''value.1'', ''eq'', ''1'') | list | count == h | count }}'
+      availability: '{{ value_json is defined and value_json.status | default('''') == ''success'' }}'
+      device_class: connectivity
+    - name: "core2 Reporting"
+      unique_id: host_core2_reporting
+      value_template: '{% set h = value_json.data.result | default([]) | selectattr(''metric.host'', ''eq'', ''core2'') | list %}{{ h | count > 0 and h | selectattr(''value.1'', ''eq'', ''1'') | list | count == h | count }}'
+      availability: '{{ value_json is defined and value_json.status | default('''') == ''success'' }}'
+      device_class: connectivity
+  sensor:
+    - name: "Server alert hosts"
+      unique_id: server_alert_hosts
+      value_template: '{% set ns = namespace(bad=[]) %}{% for r in value_json.data.result | default([]) %}{% if r.value[1] | float(1) == 0 %}{% set ns.bad = ns.bad + [r.metric.host ~ '' '' ~ r.metric.job] %}{% endif %}{% endfor %}{{ (ns.bad | sort | join('', ''))[:250] if ns.bad else ''ok'' }}'
+      availability: '{{ value_json.status | default('''') == ''success'' and value_json.data.result | default([]) | count > 0 }}'
+      icon: mdi:server-network-off
+
+# Disk space above 90 %: all of /var and everything mounted below /var/mnt
+- resource: "http://127.0.0.1:8428/api/v1/query"
+  params:
+    query: '100 * (1 - node_filesystem_avail_bytes{mountpoint=~"/var|/var/mnt/.*"} / node_filesystem_size_bytes{mountpoint=~"/var|/var/mnt/.*"})'
+  scan_interval: 60
+  timeout: 10
+  sensor:
+    - name: "Server alert disk space"
+      unique_id: server_alert_disk_space
+      value_template: '{% set ns = namespace(bad=[]) %}{% for r in value_json.data.result | default([]) %}{% if r.value[1] | float(0) > 90 %}{% set ns.bad = ns.bad + [r.metric.host ~ '' '' ~ r.metric.mountpoint] %}{% endif %}{% endfor %}{{ (ns.bad | sort | join('', ''))[:250] if ns.bad else ''ok'' }}'
+      availability: '{% set h = value_json.data.result | default([]) | map(attribute=''metric.host'') | list %}{{ value_json.status | default('''') == ''success'' and ''core1'' in h and ''core2'' in h }}'
+      icon: mdi:harddisk-remove
+
+# CPU temperature above 85 °C (the automation waits 10 minutes before it alerts)
+- resource: "http://127.0.0.1:8428/api/v1/query"
+  params:
+    query: 'max by (host) (node_hwmon_temp_celsius{chip=~".*coretemp.*"})'
+  scan_interval: 60
+  timeout: 10
+  sensor:
+    - name: "Server alert CPU temperature"
+      unique_id: server_alert_cpu_temperature
+      value_template: '{% set ns = namespace(bad=[]) %}{% for r in value_json.data.result | default([]) %}{% if r.value[1] | float(0) > 85 %}{% set ns.bad = ns.bad + [r.metric.host] %}{% endif %}{% endfor %}{{ (ns.bad | sort | join('', ''))[:250] if ns.bad else ''ok'' }}'
+      availability: '{% set h = value_json.data.result | default([]) | map(attribute=''metric.host'') | list %}{{ value_json.status | default('''') == ''success'' and ''core1'' in h and ''core2'' in h }}'
+      icon: mdi:thermometer-alert
+
+# SMART: health check and bad sectors (reallocated 5 + pending 197 + uncorrectable 198) per disk.
+# kind="health" is 1 when the disk passed its own health check, kind="bad" is the sector count.
+# The SSDs are read every 5 minutes, the USB disks of core2 once a week (system/usb-smart-read).
+- resource: "http://127.0.0.1:8428/api/v1/query"
+  params:
+    query: 'label_replace(max by (host, device, serial_number) (smartctl_device_smart_status), "kind", "health", "", "") or label_replace(sum by (host, device, serial_number) (smartctl_device_attribute{attribute_value_type="raw", attribute_id=~"5|197|198"}), "kind", "bad", "", "")'
+  scan_interval: 300
+  timeout: 10
+  binary_sensor:
+    - name: "core1 SSD SMART problem"
+      unique_id: host_core1_ssd_smart_problem
+      value_template: '{{ (value_json.data.result | default([]) | selectattr(''metric.kind'', ''eq'', ''health'') | selectattr(''metric.host'', ''eq'', ''core1'') | selectattr(''metric.device'', ''eq'', ''sda'') | list | first).value[1] | float(1) == 0 }}'
+      availability: '{{ value_json.data.result | default([]) | selectattr(''metric.kind'', ''eq'', ''health'') | selectattr(''metric.host'', ''eq'', ''core1'') | selectattr(''metric.device'', ''eq'', ''sda'') | list | count > 0 }}'
+      device_class: problem
+    - name: "core2 SSD SMART problem"
+      unique_id: host_core2_ssd_smart_problem
+      value_template: '{{ (value_json.data.result | default([]) | selectattr(''metric.kind'', ''eq'', ''health'') | selectattr(''metric.host'', ''eq'', ''core2'') | selectattr(''metric.device'', ''eq'', ''sda'') | list | first).value[1] | float(1) == 0 }}'
+      availability: '{{ value_json.data.result | default([]) | selectattr(''metric.kind'', ''eq'', ''health'') | selectattr(''metric.host'', ''eq'', ''core2'') | selectattr(''metric.device'', ''eq'', ''sda'') | list | count > 0 }}'
+      device_class: problem
+    - name: "core2 USB disk UZPZ SMART problem"
+      unique_id: host_core2_usb_uzpz_smart_problem
+      value_template: '{{ (value_json.data.result | default([]) | selectattr(''metric.kind'', ''eq'', ''health'') | selectattr(''metric.serial_number'', ''defined'') | selectattr(''metric.serial_number'', ''eq'', ''WX62D81JUZPZ'') | list | first).value[1] | float(1) == 0 }}'
+      availability: '{{ value_json.data.result | default([]) | selectattr(''metric.kind'', ''eq'', ''health'') | selectattr(''metric.serial_number'', ''defined'') | selectattr(''metric.serial_number'', ''eq'', ''WX62D81JUZPZ'') | list | count > 0 }}'
+      device_class: problem
+    - name: "core2 USB disk ELSH SMART problem"
+      unique_id: host_core2_usb_elsh_smart_problem
+      value_template: '{{ (value_json.data.result | default([]) | selectattr(''metric.kind'', ''eq'', ''health'') | selectattr(''metric.serial_number'', ''defined'') | selectattr(''metric.serial_number'', ''eq'', ''WX62DB10ELSH'') | list | first).value[1] | float(1) == 0 }}'
+      availability: '{{ value_json.data.result | default([]) | selectattr(''metric.kind'', ''eq'', ''health'') | selectattr(''metric.serial_number'', ''defined'') | selectattr(''metric.serial_number'', ''eq'', ''WX62DB10ELSH'') | list | count > 0 }}'
+      device_class: problem
+  sensor:
+    - name: "core1 SSD bad sectors"
+      unique_id: host_core1_ssd_bad_sectors
+      value_template: '{{ (value_json.data.result | default([]) | selectattr(''metric.kind'', ''eq'', ''bad'') | selectattr(''metric.host'', ''eq'', ''core1'') | selectattr(''metric.device'', ''eq'', ''sda'') | list | first).value[1] | int }}'
+      availability: '{{ value_json.data.result | default([]) | selectattr(''metric.kind'', ''eq'', ''bad'') | selectattr(''metric.host'', ''eq'', ''core1'') | selectattr(''metric.device'', ''eq'', ''sda'') | list | count > 0 }}'
+      icon: mdi:harddisk
+      state_class: measurement
+    - name: "core2 SSD bad sectors"
+      unique_id: host_core2_ssd_bad_sectors
+      value_template: '{{ (value_json.data.result | default([]) | selectattr(''metric.kind'', ''eq'', ''bad'') | selectattr(''metric.host'', ''eq'', ''core2'') | selectattr(''metric.device'', ''eq'', ''sda'') | list | first).value[1] | int }}'
+      availability: '{{ value_json.data.result | default([]) | selectattr(''metric.kind'', ''eq'', ''bad'') | selectattr(''metric.host'', ''eq'', ''core2'') | selectattr(''metric.device'', ''eq'', ''sda'') | list | count > 0 }}'
+      icon: mdi:harddisk
+      state_class: measurement
+    - name: "core2 USB disk UZPZ bad sectors"
+      unique_id: host_core2_usb_uzpz_bad_sectors
+      value_template: '{{ (value_json.data.result | default([]) | selectattr(''metric.kind'', ''eq'', ''bad'') | selectattr(''metric.serial_number'', ''defined'') | selectattr(''metric.serial_number'', ''eq'', ''WX62D81JUZPZ'') | list | first).value[1] | int }}'
+      availability: '{{ value_json.data.result | default([]) | selectattr(''metric.kind'', ''eq'', ''bad'') | selectattr(''metric.serial_number'', ''defined'') | selectattr(''metric.serial_number'', ''eq'', ''WX62D81JUZPZ'') | list | count > 0 }}'
+      icon: mdi:harddisk
+      state_class: measurement
+    - name: "core2 USB disk ELSH bad sectors"
+      unique_id: host_core2_usb_elsh_bad_sectors
+      value_template: '{{ (value_json.data.result | default([]) | selectattr(''metric.kind'', ''eq'', ''bad'') | selectattr(''metric.serial_number'', ''defined'') | selectattr(''metric.serial_number'', ''eq'', ''WX62DB10ELSH'') | list | first).value[1] | int }}'
+      availability: '{{ value_json.data.result | default([]) | selectattr(''metric.kind'', ''eq'', ''bad'') | selectattr(''metric.serial_number'', ''defined'') | selectattr(''metric.serial_number'', ''eq'', ''WX62DB10ELSH'') | list | count > 0 }}'
+      icon: mdi:harddisk
+      state_class: measurement
+    - name: "Server alert SMART"
+      unique_id: server_alert_smart
+      value_template: '{% set ns = namespace(bad=[]) %}{% for r in value_json.data.result | default([]) %}{% if r.metric.kind == ''health'' and r.value[1] | float(1) == 0 %}{% set ns.bad = ns.bad + [r.metric.host ~ '' '' ~ r.metric.device ~ ('' ('' ~ r.metric.serial_number ~ '')'' if r.metric.serial_number is defined else '''') ~ '': SMART-Status fehlgeschlagen''] %}{% endif %}{% if r.metric.kind == ''bad'' and r.value[1] | float(0) > 0 %}{% set ns.bad = ns.bad + [r.metric.host ~ '' '' ~ r.metric.device ~ ('' ('' ~ r.metric.serial_number ~ '')'' if r.metric.serial_number is defined else '''') ~ '': '' ~ (r.value[1] | int) ~ '' defekte Sektoren''] %}{% endif %}{% endfor %}{{ (ns.bad | sort | join('', ''))[:250] if ns.bad else ''ok'' }}'
+      availability: '{% set h = value_json.data.result | default([]) | selectattr(''metric.kind'', ''eq'', ''health'') | map(attribute=''metric.host'') | list %}{{ value_json.status | default('''') == ''success'' and ''core1'' in h and ''core2'' in h }}'
+      icon: mdi:harddisk-remove
+
+# Containers that should run but do not.
+# "Should run" = was running for more than 60 of the last 1440 minutes. That leaves out
+# one-shot jobs (lego, the weekly smartctl call) and containers that never run (toolbox).
+# A container that was removed on purpose is reported for one day, then forgotten.
+# kind="up" tells whether the podman exporter of a host answers; without it nothing is judged.
+- resource: "http://127.0.0.1:8428/api/v1/query"
+  params:
+    query: '((sum by (host, name) (count_over_time((podman_container_state == 2)[1d:1m])) > 60) unless on (host, name) (podman_container_state == 2)) or label_replace(min by (host) (up{job="podman"}), "kind", "up", "", "")'
+  scan_interval: 60
+  timeout: 10
+  sensor:
+    - name: "core1 Containers not running"
+      unique_id: host_core1_containers_not_running
+      value_template: '{{ value_json.data.result | default([]) | selectattr(''metric.name'', ''defined'') | selectattr(''metric.host'', ''eq'', ''core1'') | list | count }}'
+      availability: '{{ value_json.data.result | default([]) | selectattr(''metric.kind'', ''defined'') | selectattr(''metric.host'', ''eq'', ''core1'') | selectattr(''value.1'', ''eq'', ''1'') | list | count > 0 }}'
+      icon: mdi:docker
+      state_class: measurement
+    - name: "core2 Containers not running"
+      unique_id: host_core2_containers_not_running
+      value_template: '{{ value_json.data.result | default([]) | selectattr(''metric.name'', ''defined'') | selectattr(''metric.host'', ''eq'', ''core2'') | list | count }}'
+      availability: '{{ value_json.data.result | default([]) | selectattr(''metric.kind'', ''defined'') | selectattr(''metric.host'', ''eq'', ''core2'') | selectattr(''value.1'', ''eq'', ''1'') | list | count > 0 }}'
+      icon: mdi:docker
+      state_class: measurement
+    - name: "Server alert containers"
+      unique_id: server_alert_containers
+      value_template: '{% set ns = namespace(bad=[]) %}{% for r in value_json.data.result | default([]) %}{% if r.metric.name is defined %}{% set ns.bad = ns.bad + [r.metric.host ~ '' '' ~ r.metric.name] %}{% endif %}{% endfor %}{{ (ns.bad | sort | join('', ''))[:250] if ns.bad else ''ok'' }}'
+      availability: '{% set up = value_json.data.result | default([]) | selectattr(''metric.kind'', ''defined'') | selectattr(''value.1'', ''eq'', ''1'') | map(attribute=''metric.host'') | list %}{{ value_json.status | default('''') == ''success'' and ''core1'' in up and ''core2'' in up }}'
+      icon: mdi:docker
+
+# Weekly SMART reading of core2's USB disks: age of the last reading and whether it worked.
+# kind="age" is the age in days, kind="success" is 1 when the last attempt gave values.
+- resource: "http://127.0.0.1:8428/api/v1/query"
+  params:
+    query: 'label_replace(max by (host, device, serial_number) ((time() - usb_smart_last_read_timestamp_seconds) / 86400), "kind", "age", "", "") or label_replace(min by (host, device, serial_number) (usb_smart_last_read_success), "kind", "success", "", "")'
+  scan_interval: 300
+  timeout: 10
+  sensor:
+    - name: "core2 USB SMART reading age"
+      unique_id: host_core2_usb_smart_reading_age
+      value_template: '{{ value_json.data.result | default([]) | selectattr(''metric.kind'', ''eq'', ''age'') | map(attribute=''value.1'') | map(''float'') | max | round(1) }}'
+      availability: '{{ value_json.data.result | default([]) | selectattr(''metric.kind'', ''eq'', ''age'') | list | count > 0 }}'
+      unit_of_measurement: "d"
+      icon: mdi:calendar-clock
+      state_class: measurement
+    - name: "Server alert USB SMART reading"
+      unique_id: server_alert_usb_smart_reading
+      value_template: '{% set ns = namespace(bad=[]) %}{% for r in value_json.data.result | default([]) %}{% if r.metric.kind == ''age'' and r.value[1] | float(0) > 9 %}{% set ns.bad = ns.bad + [r.metric.host ~ '' '' ~ r.metric.device ~ ('' ('' ~ r.metric.serial_number ~ '')'' if r.metric.serial_number is defined else '''') ~ '': Messung älter als 9 Tage''] %}{% endif %}{% if r.metric.kind == ''success'' and r.value[1] | float(1) == 0 %}{% set ns.bad = ns.bad + [r.metric.host ~ '' '' ~ r.metric.device ~ ('' ('' ~ r.metric.serial_number ~ '')'' if r.metric.serial_number is defined else '''') ~ '': letzte Messung fehlgeschlagen''] %}{% endif %}{% endfor %}{{ (ns.bad | sort | join('', ''))[:250] if ns.bad else ''ok'' }}'
+      availability: '{{ value_json.status | default('''') == ''success'' and value_json.data.result | default([]) | selectattr(''metric.kind'', ''eq'', ''age'') | list | count > 0 }}'
+      icon: mdi:calendar-alert

@@ -258,8 +258,9 @@ tunnel: `ssh -L 8428:127.0.0.1:8428 core@192.168.2.13`, then
 Assistant's own configuration is not in this repo, it lives in
 `/var/config/homeassistant` on core1.
 
-- `rest_hosts.yaml`: 11 `rest` sensors that query VictoriaMetrics once a minute
-  (`sensor.core1_cpu_usage`, `sensor.core2_disk_usage_media`, ...). It is
+- `rest_hosts.yaml`: `rest` sensors that query VictoriaMetrics once a minute
+  (`sensor.core1_cpu_usage`, `sensor.core2_disk_usage_media`, ...), and the
+  sensors behind the server alerts below. It is
   deployed as a block at the end of `/var/config/homeassistant/rest.yaml`,
   between the `BEGIN host metrics` and `END host metrics` lines: replace that
   block, then run the action `rest.reload` (Developer tools → YAML → RESTful
@@ -270,6 +271,36 @@ Assistant's own configuration is not in this repo, it lives in
   `server-status` (`mode: yaml`, `filename: dashboards/server.yaml`); a new
   entry there needs a Home Assistant restart, a changed file only a page
   reload.
+
+#### Server alerts by Telegram
+
+Six automations (`homeassistant/config/automations_server.yaml`, names start
+with *Server:*) send a Telegram message to `notify.raphael` through the bot that
+is already set up in Home Assistant:
+
+| Alert | Condition |
+| --- | --- |
+| Festplatte fast voll | `/var` of a host or a disk below `/var/mnt` above 90 % for 5 minutes |
+| SMART-Problem | a disk fails its SMART health check or has bad sectors (attributes 5, 197, 198) |
+| CPU zu heiß | CPU temperature above 85 °C for 10 minutes |
+| Host meldet keine Daten | an exporter of core1 or core2 cannot be scraped for 5 minutes |
+| Container läuft nicht | a container that ran for more than 1 of the last 24 hours is gone for 5 minutes |
+| SMART-Messung der USB-Platten fehlt | the weekly reading is older than 9 days or failed |
+
+Each alert watches one text sensor from `rest_hosts.yaml`
+(`sensor.server_alert_disk_space`, ...) that is `ok` or lists what is wrong.
+There is one message when a problem starts or its list changes and one when it
+is over. While a sensor is unavailable nothing is sent; after a restart of Home
+Assistant or VictoriaMetrics a problem that still exists is reported once more.
+
+Limits: if core1 is down nothing can alert, because Home Assistant and
+VictoriaMetrics run there. A container that was removed on purpose is reported
+for one day. The SMART values of the USB disks are a week old at most.
+
+Deploy: replace the block between `BEGIN server alerts` and `END server alerts`
+at the end of `/var/config/homeassistant/automations.yaml` (and the sensor
+block in `rest.yaml`), then run the actions `rest.reload` and
+`automation.reload`. No restart is needed.
 
 ### monitoring (node exporter + podman exporter + smartctl exporter)
 
