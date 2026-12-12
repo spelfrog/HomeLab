@@ -118,15 +118,6 @@ Two placeholders in `paperless.container` stay out of the repo:
 - `REPLACE_WITH_SECRET_KEY`: Django secret key, a new one logs every user out.
 - `dd.mm.yyyy`: personal dates that OCR must not pick as the document date.
 
-Patch them into the deployed copy:
-
-```bash
-sudo cp paperless.container /etc/containers/systemd/paperless/paperless.container
-sudo sed -i "s|REPLACE_WITH_SECRET_KEY|$(openssl rand -base64 64 | tr -d '\n')|; s|dd.mm.yyyy|<dates>|" \
-  /etc/containers/systemd/paperless/paperless.container
-sudo systemctl daemon-reload && sudo systemctl restart paperless
-```
-
 ### immich (server + machine learning + postgres + valkey)
 
 Web UI: `immich.reihungen.de`, also for scripts and the mobile app.
