@@ -28,6 +28,10 @@ Environment=DB_USERNAME=postgres
 Environment=DB_PASSWORD=postgres
 Environment=REDIS_HOSTNAME=immich-redis
 
+# The library has an XFS project quota of 850 GB (project 100, see README), because Immich
+# only knows quotas per user. The disk has 953 GB and the rest of the host uses about 45 GB,
+# so a full library leaves about 58 GB free. The limit is stored in the filesystem, not here.
+# The database is outside of it on purpose: at the limit uploads fail, postgres keeps writing.
 Volume=/var/data/immich/library:/data:Z
 
 # core1 has 7.7 GB and no swap. The other services (homeassistant, paperless, adguard,

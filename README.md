@@ -125,6 +125,17 @@ Photo and video library with phone backup, at `immich.reihungen.de`.
 A new Immich major version is a manual change of the tag `v3` in
 `immich-server.container` and `immich-machine-learning.container`.
 
+The library is capped at 850 GB for all users together (XFS project quota):
+
+```bash
+# set or change the cap
+sudo xfs_quota -x -c 'project -s -p /var/data/immich/library 100' /var
+sudo xfs_quota -x -c 'limit -p bhard=850g 100' /var
+
+# usage and limit
+sudo xfs_quota -x -c 'report -p -h' /var
+```
+
 ### homeassistant (home assistant + otbr + matter-server)
 
 `otbr` is the OpenThread Border Router for the Thread radio (SkyConnect / ZBT-1
