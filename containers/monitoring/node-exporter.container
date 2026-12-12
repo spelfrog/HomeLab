@@ -26,6 +26,8 @@ Volume=/var/lib/node-exporter/textfile:/textfile:ro
 # systemd collector: which services failed and how often each was restarted. That is what the
 # "service failed" alert in Home Assistant reads. It asks systemd over D-Bus, read-only.
 Volume=/run/dbus/system_bus_socket:/var/run/dbus/system_bus_socket:ro
+# No backslash in the Exec line (hence [.] in the unit filter): Quadlet then leaves out all
+# arguments and the exporter starts with its defaults.
 Exec=--path.rootfs=/host --web.listen-address=:9100 --collector.textfile.directory=/textfile --collector.systemd --collector.systemd.unit-include=.+[.]service --collector.systemd.enable-restarts-metrics
 
 [Service]

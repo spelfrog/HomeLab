@@ -1,6 +1,26 @@
 # HomeLab
 
-Collection of configuration files
+Configuration of two Fedora CoreOS hosts at home. Every service is a podman
+container that systemd starts from a Quadlet unit.
+
+| Host  | Address        | Runs                                                                    |
+|-------|----------------|-------------------------------------------------------------------------|
+| core1 | `192.168.2.13` | adguard (DNS), homeassistant, victoriametrics, immich, paperless, spoolman |
+| core2 | `192.168.2.14` | gluetun, jellyfin and the media tools, luegen, the USB media disks      |
+| both  |                | caddy, lego, monitoring                                                 |
+
+Where the files of this repo go on a host:
+
+| In the repo                         | On the host                                         | After a change                                        |
+|-------------------------------------|-----------------------------------------------------|-------------------------------------------------------|
+| `containers/` units (`.container`, `.network`) | `/etc/containers/systemd/`, subfolders allowed | `sudo systemctl daemon-reload`, then restart the service |
+| `system/` units and scripts         | `/etc/systemd/system/`, scripts `/usr/local/bin/`   | `sudo systemctl daemon-reload`                        |
+| configuration files next to a unit  | `/var/config/<service>/`                            | see the section of the service                        |
+
+Copy files with `cp`, not `mv`: a moved file keeps the SELinux label of where it
+came from and the container cannot read it. Images with `AutoUpdate=registry`
+are updated by `podman-auto-update.timer`. `containers/inactive/` holds units
+that are no longer deployed.
 
 ## Containers
 
@@ -19,7 +39,6 @@ echo "wireguard" > /etc/modules-load.d/wireguard.conf
 ```bash
 sudo mkdir -p /var/config/gluetun
 
-```bash
 printf "*****************" | sudo podman secret create wireguard_private_key -
 printf "*****************" | sudo podman secret create wireguard_preshared_key -
 printf "12.34.56.78/32" | sudo podman secret create wireguard_addresses -
@@ -77,7 +96,7 @@ To add another domain, append it as `--domains` in `lego.container`, add
 ### adguard
 
 AdGuard Home lives in `containers/adguard/`. It is the DNS server for the home
-network on `192.168.2.13:53`, forwards to Quad9 over DoT and blocks with
+network on `192.168.2.13:53`, forwards to Quad9 and Cloudflare over DoT and blocks with
 OISD big plus HaGeZi Threat Intelligence Feeds (about 2.3 million rules, allow
 300 to 400 MB RAM).
 
@@ -221,107 +240,147 @@ phone needs the Thread credentials first: Android: Companion app → Settings �
 Troubleshooting → Sync Thread credentials, iOS: Thread integration → Configure →
 Send credentials to phone.
 
-`victoriametrics` stores Home Assistant's states long term, the retention is 7
-years (`-retentionPeriod=7y` in `victoriametrics.container`). It runs as uid
-1000 and has no login, so it only listens on loopback:
+The history of Home Assistant is kept for 7 years in
+[victoriametrics](#victoriametrics), which is its own section below.
 
-```bash
-sudo mkdir -p /var/data/victoriametrics && sudo chown 1000:1000 /var/data/victoriametrics
+#### Server page and alerts
+
+`homeassistant/config/` holds what Home Assistant needs to show and watch core1
+and core2. Home Assistant's own configuration is not in this repo, it lives in
+`/var/config/homeassistant` on core1. The three files keep their path below
+that directory and are always copied whole:
+
+| File below `homeassistant/config/`                | Purpose                                             | After a change                                 |
+|---------------------------------------------------|-----------------------------------------------------|------------------------------------------------|
+| `packages/server_monitoring.yaml`                 | the sensors, the alert sensors and the six alerts   | actions `rest.reload` and `automation.reload`  |
+| `blueprints/automation/homelab/server_alert.yaml` | when an alert sends which message                   | action `automation.reload`                     |
+| `dashboards/server.yaml`                          | the *Server* dashboard                              | reload the browser page                        |
+
+The actions are under Developer tools → Actions. `configuration.yaml` needs two
+entries once:
+
+```yaml
+homeassistant:
+  packages: !include_dir_named packages
+
+lovelace:
+  dashboards:
+    server-status:
+      mode: yaml
+      title: Server
+      icon: mdi:server
+      show_in_sidebar: true
+      filename: dashboards/server.yaml
 ```
 
-In Home Assistant add the *InfluxDB* integration (Settings → Devices & Services)
-with version 1.x, URL `http://127.0.0.1:8428`, database `home_assistant`, user
-and password empty. The connection can only be set in the UI; entity filters
-are optional YAML under `influxdb:`. VictoriaMetrics speaks the InfluxDB write
-protocol and names each series `<measurement>_<field>`.
+The `packages` line takes effect with the two reload actions. A new dashboard
+entry needs a restart of Home Assistant.
 
-It also collects the host and container metrics of core1 and core2 (see
-[monitoring](#monitoring-node-exporter--podman-exporter--smartctl-exporter)). Its configuration
-lives in `homeassistant/victoriametrics/` and is mounted read-only:
+All sensors are `rest` sensors that ask VictoriaMetrics once a minute. The
+dashboard sensors (`sensor.core1_cpu_usage`, ...) are one number each. An alert
+sensor (`sensor.server_alert_*`) is the number of problems, and its attribute
+`result` lists them. The thresholds are in the queries of the package file and
+nowhere else; the gauges of the dashboard turn red at the same values.
 
-```bash
-cd containers/homeassistant
-sudo mkdir -p /var/config/victoriametrics
-sudo cp -r victoriametrics/scrape.yml victoriametrics/dashboards /var/config/victoriametrics/
-```
+| Alert (names start with *Server:*)  | Reports                                                                                   |
+|-------------------------------------|-------------------------------------------------------------------------------------------|
+| Host meldet keine Daten             | an exporter of core1 or core2 cannot be scraped                                           |
+| Festplatte fast voll                | `/var` or anything mounted below `/var/mnt` is over 90 % full, or the media volume of core2 is not mounted |
+| CPU zu heiß                         | CPU temperature above 85 °C, here for 10 minutes                                          |
+| SMART-Problem                       | a disk fails its SMART health check or has bad sectors (attributes 5, 197, 198)           |
+| Dienst fehlgeschlagen               | a systemd service is `failed` or was restarted more than 3 times in 15 minutes; every container is a service |
+| SMART-Messung der USB-Platten fehlt | the last good weekly reading of a USB disk is older than 9 days                           |
 
-| File                    | Purpose                                                        | After a change                                         |
-|-------------------------|----------------------------------------------------------------|--------------------------------------------------------|
-| `scrape.yml`            | exporters to scrape every 30 s, each with a `host` label       | copy, then `curl -X POST http://127.0.0.1:8428/-/reload` |
-| `dashboards/hosts.json` | "Hosts and containers" page in the vmui *Dashboards* tab       | copy, then reload the browser page                     |
+The messages go to `notify.raphael` through the Telegram bot that is already set
+up in Home Assistant. Every alert works the same way:
 
-The query UI and the dashboards are at <https://metrics.reihungen.de>. The
-Caddy site passes on only the read requests that vmui makes; writing,
-importing, deleting and the admin API answer 403 there. For those use an ssh
-tunnel: `ssh -L 8428:127.0.0.1:8428 core@192.168.2.13`, then
-`http://localhost:8428`.
+1. A problem that lasts 5 minutes sends one message with the list of what is wrong.
+2. A list that changes and stays changed for 5 minutes sends one more.
+3. When the sensor was back at 0 for 10 minutes, the all-clear is sent. There is
+   never an all-clear without a message before it.
 
-#### Server page in Home Assistant
+What does not send anything:
 
-`homeassistant/config/` holds the two files behind the *Server* dashboard
-(CPU, memory, disk, CPU temperature and running containers per host). Home
-Assistant's own configuration is not in this repo, it lives in
-`/var/config/homeassistant` on core1.
+- A sensor without an answer from VictoriaMetrics. That is neither a problem nor solved.
+- An all-clear while *Host meldet keine Daten* is active. The problems of a host
+  that delivers no data are missing from the answers, not solved.
 
-- `rest_hosts.yaml`: `rest` sensors that query VictoriaMetrics once a minute
-  (`sensor.core1_cpu_usage`, `sensor.core2_disk_usage_media`, ...), and the
-  sensors behind the server alerts below. It is
-  deployed as a block at the end of `/var/config/homeassistant/rest.yaml`,
-  between the `BEGIN host metrics` and `END host metrics` lines: replace that
-  block, then run the action `rest.reload` (Developer tools → YAML → RESTful
-  entities). The rest integration ignores a second `rest xyz:` block, so the
-  sensors cannot be a separate include.
-- `dashboards/server.yaml`: copy to `/var/config/homeassistant/dashboards/`.
-  It is registered in `configuration.yaml` under `lovelace: dashboards:` as
-  `server-status` (`mode: yaml`, `filename: dashboards/server.yaml`); a new
-  entry there needs a Home Assistant restart, a changed file only a page
-  reload.
-
-#### Server alerts by Telegram
-
-Six automations (`homeassistant/config/automations_server.yaml`, names start
-with *Server:*) send a Telegram message to `notify.raphael` through the bot that
-is already set up in Home Assistant:
-
-| Alert | Condition |
-| --- | --- |
-| Festplatte fast voll | `/var` of a host or a disk below `/var/mnt` above 90 % for 5 minutes |
-| SMART-Problem | a disk fails its SMART health check or has bad sectors (attributes 5, 197, 198) |
-| CPU zu heiß | CPU temperature above 85 °C for 10 minutes |
-| Host meldet keine Daten | an exporter of core1 or core2 cannot be scraped for 5 minutes |
-| Container läuft nicht | a container that ran for more than 1 of the last 24 hours is gone for 5 minutes |
-| SMART-Messung der USB-Platten fehlt | the weekly reading is older than 9 days or failed |
-
-Each alert watches one text sensor from `rest_hosts.yaml`
-(`sensor.server_alert_disk_space`, ...) that is `ok` or lists what is wrong.
-There is one message when a problem starts or its list changes and one when it
-is over. While a sensor is unavailable nothing is sent; after a restart of Home
-Assistant or VictoriaMetrics a problem that still exists is reported once more.
+After a restart of Home Assistant a problem that still exists is reported once
+more, and an all-clear that would have been due during the restart is not sent.
 
 Limits: if core1 is down nothing can alert, because Home Assistant and
-VictoriaMetrics run there. A container that was removed on purpose is reported
-for one day. The SMART values of the USB disks are a week old at most.
+VictoriaMetrics run there. A service that was stopped by hand is not reported.
+A failed service stays in the list until it runs again or
+`sudo systemctl reset-failed <name>` clears it. The rootless luegen container on
+core2 is not watched. The SMART values of the USB disks are up to a week old;
+which disk `sdb` or `sdc` is shows `lsblk -o NAME,SERIAL` on core2.
 
-Deploy: replace the block between `BEGIN server alerts` and `END server alerts`
-at the end of `/var/config/homeassistant/automations.yaml` (and the sensor
-block in `rest.yaml`), then run the actions `rest.reload` and
-`automation.reload`. No restart is needed.
+### victoriametrics
 
-### monitoring (node exporter + podman exporter + smartctl exporter)
+Runs on core1 and stores two things, both for 7 years (`-retentionPeriod=7y` in
+the unit): the history of Home Assistant, and the host and container metrics of
+core1 and core2, which it collects itself from the exporters in
+[monitoring](#monitoring). It runs as uid 1000.
 
-Three exporters, the same units on core1 and core2. VictoriaMetrics on core1
-scrapes them (`homeassistant/victoriametrics/scrape.yml`).
-
-| Unit                | Port | Delivers                                                             |
-|---------------------|------|----------------------------------------------------------------------|
-| `node-exporter`     | 9100 | CPU, memory, file systems, disk I/O, network, temperatures           |
-| `podman-exporter`   | 9882 | CPU, memory, network and disk per container, with the container name |
-| `smartctl-exporter` | 9633 | SMART data of the internal SSD `/dev/sda`: health, temperature, wear |
+The repo folder is `containers/victoriametrics/`. On core1 the unit lives in
+`/etc/containers/systemd/homeassistant/`, where it was first deployed; the
+folder below `/etc/containers/systemd/` has no meaning to systemd.
 
 ```bash
-cd containers
-sudo mkdir -p /etc/containers/systemd/monitoring
-sudo cp monitoring/*.container /etc/containers/systemd/monitoring/
+cd containers/victoriametrics
+sudo mkdir -p /var/data/victoriametrics /var/config/victoriametrics
+sudo chown 1000:1000 /var/data/victoriametrics
+sudo cp -r scrape.yml dashboards /var/config/victoriametrics/
+sudo cp victoriametrics.container /etc/containers/systemd/homeassistant/
+sudo systemctl daemon-reload && sudo systemctl start victoriametrics
+```
+
+| File                    | Purpose                                                   | After a change                            |
+|-------------------------|-----------------------------------------------------------|-------------------------------------------|
+| `scrape.yml`            | exporters to scrape every 30 s, each with a `host` label  | copy, check, reload (commands below)      |
+| `dashboards/hosts.json` | "Hosts and containers" page in the vmui *Dashboards* tab  | copy, then reload the browser page        |
+
+```bash
+sudo cp scrape.yml /var/config/victoriametrics/
+# reads the copied file and says "-promscrape.config is ok", or what is wrong with it
+sudo podman exec victoriametrics /victoria-metrics-prod \
+  -promscrape.config=/etc/victoriametrics/scrape.yml -promscrape.config.dryRun
+curl -X POST http://127.0.0.1:8428/-/reload
+```
+
+Home Assistant writes to it with the *InfluxDB* integration (Settings → Devices
+& Services): version 1.x, URL `http://127.0.0.1:8428`, database
+`home_assistant`, user and password empty. The connection can only be set in
+the UI; entity filters are optional YAML under `influxdb:`. VictoriaMetrics
+speaks the InfluxDB write protocol and names each series `<measurement>_<field>`.
+
+VictoriaMetrics has no login, so it listens on `127.0.0.1:8428` only. The query
+UI and the dashboards are at <https://metrics.reihungen.de>: the Caddy site
+passes on just the read requests that the UI makes. Writing, importing,
+exporting, deleting and the admin API answer 403 there, and other web sites
+cannot read through a browser. For everything else use an ssh tunnel:
+`ssh -L 8428:127.0.0.1:8428 core@192.168.2.13`, then `http://localhost:8428`.
+
+### monitoring
+
+Three exporters, the same units on core1 and core2. VictoriaMetrics on core1
+scrapes them (`victoriametrics/scrape.yml`).
+
+| Unit                | Port | Delivers                                                                        |
+|---------------------|------|---------------------------------------------------------------------------------|
+| `node-exporter`     | 9100 | CPU, memory, file systems, disk I/O, network, temperatures, failed and restarting systemd services, and every `*.prom` file in `/var/lib/node-exporter/textfile` |
+| `podman-exporter`   | 9882 | CPU, memory, network and disk per container, with the container name            |
+| `smartctl-exporter` | 9633 | SMART data of the internal SSD: health, temperature, wear                       |
+
+Setup on a host, here core2:
+
+```bash
+cd containers/monitoring
+sudo mkdir -p /etc/containers/systemd/monitoring/smartctl-exporter.container.d
+sudo mkdir -p /var/lib/node-exporter/textfile
+sudo cp *.container /etc/containers/systemd/monitoring/
+# tells the smartctl exporter which disk is the internal SSD of this host
+sudo cp smartctl-exporter.core2.conf /etc/containers/systemd/monitoring/smartctl-exporter.container.d/disk.conf
 # the podman exporter reads the root podman socket
 sudo systemctl enable --now podman.socket
 sudo systemctl daemon-reload
@@ -332,17 +391,22 @@ The ports are open on the LAN without a login, so that core1 can reach
 core2's exporters. They are read-only. The podman exporter only sees root
 containers, not the rootless ones on core2 (luegen).
 
-The smartctl exporter runs as root with only the `SYS_RAWIO` capability and only
-`/dev/sda` passed in, and it does not scan for other disks. The USB disks of
-core2 must not be polled: their USB bridge spins the disk up for any SMART
+The smartctl exporter runs as root with only the `SYS_RAWIO` capability and gets
+exactly one disk: the SSD, named by its `/dev/disk/by-id/` link in
+`smartctl-exporter.<host>.conf`. Not `/dev/sda`, because the kernel hands out
+`sda`, `sdb`, `sdc` in the order the disks answer at boot. The USB disks of
+core2 must never be polled: their USB bridge spins the disk up for any SMART
 query, even the "are you asleep" check, so polling would end their sleep. They
-get one planned reading per week instead, see
-[usb-smart-read](#usb-smart-read-core2). It reaches VictoriaMetrics through
-node-exporter's textfile collector, which serves every `*.prom` file in
-`/var/lib/node-exporter/textfile` (create the directory on every host:
-`sudo mkdir -p /var/lib/node-exporter/textfile`).
+get one planned reading per week instead, see [usb-smart-read](#usb-smart-read).
 
-A new host needs the three units and three more targets in `scrape.yml`.
+A new host needs:
+
+1. the setup above with its own `smartctl-exporter.<host>.conf`
+   (`ls -l /dev/disk/by-id/ | grep ata-` shows the name of the SSD)
+2. three more targets in `victoriametrics/scrape.yml`
+3. its sensors in `homeassistant/config/packages/server_monitoring.yaml` and its
+   gauges in `dashboards/server.yaml`; the alerts cover it without a change
+4. [usb-smart-read](#usb-smart-read), if it has USB hard disks
 
 ### caddy
 
@@ -385,8 +449,14 @@ Adding a service:
 
 1. `Caddyfile.<host>`: new site block with `import cert` and `reverse_proxy`
 2. `../adguard/AdGuardHome.yaml`: new `filtering.rewrites` entry
-   `domain: name.reihungen.de`, `answer: 192.168.2.1x` (see adguard)
+   `domain: name.reihungen.de`, `answer: 192.168.2.1x` (see adguard). The
+   deployed file has the real password hash, so add the same entry there by
+   hand instead of copying the file: `sudo systemctl stop adguard`, edit
+   `/var/config/adguard/AdGuardHome.yaml`, `sudo systemctl start adguard`
 3. `site/links.<host>.js`: new entry, optional logo in `site/icons/`
+4. the hostname table below
+5. copy the Caddyfile and `links.js` as in the table above, then
+   `sudo systemctl start caddy-reload.service`
 
 | Host  | Hostnames (`*.reihungen.de`)                                  |
 |-------|---------------------------------------------------------------|
@@ -453,22 +523,28 @@ Belongs in /etc/systemd/system/
 sudo chown 1000:1000 /var/mnt/media/
 ```
 
-### lego.timer and caddy-reload.path
+### lego.timer
+
+Renews the certificate, see lego. `caddy-reload.path` belongs to it and is
+enabled in the caddy section.
 
 ```bash
 sudo systemctl enable --now lego.timer
-sudo systemctl enable --now caddy-reload.path
 ```
 
-### usb-smart-read (core2)
+### usb-smart-read
 
-Reads the SMART data of the USB hard disks once a week, Sunday 12:00
-Europe/Berlin (`Persistent=true`: a missed run is caught up after boot). Not
-more often, because every reading wakes the disks. The script finds the disks
-by transport (usb, rotational), runs `smartctl` from the smartctl-exporter
-image and writes `/var/lib/node-exporter/textfile/usb_smart.prom` with the
-metric names of the smartctl exporter. If a disk cannot be read, its previous
-values stay and `usb_smart_last_read_success` is 0.
+Only on core2. Reads the SMART data of the USB hard disks once a week, Sunday
+12:00 Europe/Berlin (`Persistent=true`: a missed run is caught up after boot).
+Not more often, because every reading wakes the disks. The script finds the
+disks by transport (usb, rotational), so a new disk is included without a
+change. It runs `smartctl` from the smartctl-exporter image and writes one file
+per disk, `/var/lib/node-exporter/textfile/usb_smart_<serial>.prom`, with the
+metric names of the smartctl exporter.
+
+A disk that cannot be read keeps the file of its last good reading. Home
+Assistant alerts when that reading is older than 9 days, and a few minutes
+after a run that ended as failed. After a disk was removed for good, delete its file.
 
 ```bash
 sudo cp usb-smart-read /usr/local/bin/ && sudo chmod 755 /usr/local/bin/usb-smart-read
@@ -495,15 +571,3 @@ sudo lvm lvextend -l +100%FREE /dev/mapper/external-media
 # resize fs
 sudo resize2fs /dev/mapper/external-media 
 ```
-
-~The up spin down. Use a toolbox for hdparm~
-```bash
-sudo toolbox enter
-dnf install hdparm -y
-```
-
-
-
-
-
-

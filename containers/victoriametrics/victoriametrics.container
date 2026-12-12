@@ -1,5 +1,5 @@
 [Unit]
-Description=VictoriaMetrics Container (long-term metrics storage for homeassistant)
+Description=VictoriaMetrics (history of Home Assistant, host and container metrics of core1 and core2)
 After=local-fs.target network-online.target
 Wants=network-online.target
 Before=homeassistant.service
@@ -17,7 +17,8 @@ NoNewPrivileges=true
 ReadOnly=true
 
 # No login, so loopback only. homeassistant (host network) writes to
-# http://127.0.0.1:8428 with its InfluxDB integration, the query UI is /vmui
+# http://127.0.0.1:8428 with its InfluxDB integration. Caddy passes on the read requests of
+# the query UI as https://metrics.reihungen.de, see Caddyfile.core1.
 PublishPort=127.0.0.1:8428:8428
 
 # scrape.yml lists the exporters of core1 and core2, dashboards/ holds the pages of the vmui "Dashboards" tab

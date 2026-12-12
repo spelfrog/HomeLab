@@ -1,7 +1,7 @@
 # Scrape targets of VictoriaMetrics. Deployed to /var/config/victoriametrics/scrape.yml on core1.
 # The exporters are the units in containers/monitoring/, running on both hosts.
 # Every series gets a "host" label, which the dashboards and the Home Assistant sensors use.
-# Reload after a change without a restart: curl -X POST http://127.0.0.1:8428/-/reload
+# Check and reload after a change, without a restart: see README, section "victoriametrics".
 global:
   scrape_interval: 30s
 
@@ -31,7 +31,7 @@ scrape_configs:
         labels:
           host: core2
 
-  # SMART data of the internal SSDs (sda). The USB disks of core2 are not polled, any SMART
+  # SMART data of the internal SSDs. The USB disks of core2 are not polled, any SMART
   # query wakes them from sleep. Their weekly reading arrives through the node job, as a text
   # file written by system/usb-smart-read.
   - job_name: smart
