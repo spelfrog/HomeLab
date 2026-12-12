@@ -43,18 +43,31 @@ spoolman.reihungen.de {
 
 # vmui of VictoriaMetrics (query page and the dashboards from -vmui.customDashboardsPath).
 # VictoriaMetrics has no login and listens on 127.0.0.1 only. This site passes on just the
-# read requests that vmui makes; writing, importing, deleting and the admin API stay closed.
+# read requests that vmui makes; writing, importing, exporting, deleting and the admin API
+# stay closed. Home Assistant's whole history is in there, so two more things are held back:
+# bulk export, and the header that would let any web page read the data through a browser.
 metrics.reihungen.de {
 	import cert
 	# The start page opens the predefined dashboards, not the empty query page
 	redir / /vmui/#/dashboards
-	@vmui path /vmui /vmui/* /prometheus/vmui /prometheus/vmui/*
-	@read path_regexp ^(/prometheus)?/(api/v1/(query|query_range|labels|label/[^/]+/values|series|series/count|export|export/csv|metadata|status/(tsdb|top_queries|active_queries|metric_names_stats))|prettify-query|expand-with-exprs)$
-	handle @vmui {
-		reverse_proxy localhost:8428
-	}
-	handle @read {
-		reverse_proxy localhost:8428
+	# vmui calls the API below /prometheus; VictoriaMetrics serves the same paths without it
+	uri strip_prefix /prometheus
+	# One allowed endpoint per entry. Everything not listed gets the 403 below.
+	@allowed path /vmui /vmui/* \
+		/api/v1/query /api/v1/query_range \
+		/api/v1/labels /api/v1/label/*/values \
+		/api/v1/series /api/v1/series/count \
+		/api/v1/metadata \
+		/api/v1/status/tsdb /api/v1/status/top_queries \
+		/api/v1/status/active_queries /api/v1/status/metric_names_stats \
+		/prettify-query /expand-with-exprs
+	handle @allowed {
+		reverse_proxy localhost:8428 {
+			# VictoriaMetrics allows every origin; without these headers only this site's own pages can read
+			header_down -Access-Control-Allow-Origin
+			header_down -Access-Control-Allow-Headers
+			header_down -Access-Control-Allow-Methods
+		}
 	}
 	handle {
 		respond "Not available through this hostname" 403
