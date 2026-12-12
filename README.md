@@ -169,8 +169,9 @@ sudo systemctl daemon-reload
 sudo systemctl start immich-server    # brings up postgres, valkey and machine learning too
 ```
 
-The web UI is published on port `2283` and reached through caddy as
-`immich.reihungen.de`. The first user who registers there becomes the admin.
+The web UI is published on `127.0.0.1:2283` only and reached through caddy as
+`immich.reihungen.de`; scripts and the mobile app use that name too, not the port.
+The first user who registers there becomes the admin.
 Hardware transcoding is off until it is selected in the admin page under
 *Video transcoding settings*; `/dev/dri/renderD128` is already passed in.
 
@@ -179,6 +180,10 @@ pull: `v3` follows every Immich 3.x release, `valkey:9` every 9.x release, the
 postgres tag is fixed and only gets rebuilds. A new Immich major version is a
 manual change of the tag in `immich-server.container` and
 `immich-machine-learning.container`, after reading its release notes.
+
+The server and machine learning have memory limits (`Memory=` in their units),
+because core1 has 7.7 GB and no swap. If one of them restarts during a large
+import, `journalctl -k | grep -i oom` shows whether the limit was the cause.
 
 ### homeassistant (home assistant + otbr)
 

@@ -11,6 +11,8 @@ AutoUpdate=registry
 
 Network=immich.network
 
+# ShmSize and --data-checksums below are taken from Immich's docker-compose.yml as well.
+# The initdb argument only has an effect when the data directory is created.
 ShmSize=128m
 
 # Only reachable inside immich.network, so the credentials are kept inline
@@ -20,6 +22,10 @@ Environment=POSTGRES_PASSWORD=postgres
 Environment=POSTGRES_INITDB_ARGS=--data-checksums
 
 Volume=/var/data/immich/postgres:/var/lib/postgresql/data:Z
+
+# podman kills a container 10 seconds after asking it to stop. Under load the database needs
+# longer to write its shutdown checkpoint, and a kill means crash recovery at the next start.
+StopTimeout=120
 
 [Service]
 Restart=always

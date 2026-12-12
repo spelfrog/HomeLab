@@ -12,10 +12,16 @@ AutoUpdate=registry
 Network=immich.network
 
 Environment=TZ=Europe/Berlin
+# From Immich's docker-compose.yml: v2 selects the newer model exports, the image's own
+# default "main" the original ones. Follow the compose file if a release changes it.
 Environment=MACHINE_LEARNING_MODEL_REVISION=v2
 
 # Downloaded models, safe to delete
 Volume=immich-model-cache:/cache
+
+# Measured peak 2.1 GB with the search, face and text models loaded, 0.2 GB when idle. The
+# limit is for the same reason as in immich-server.container: core1 has 7.7 GB and no swap.
+Memory=2500m
 
 [Service]
 Restart=always

@@ -9,6 +9,8 @@ AutoUpdate=registry
 
 Network=immich.network
 
+# No volume on purpose: it only holds the job queue and cache, as in Immich's docker-compose.yml
+
 [Service]
 Restart=always
 TimeoutStartSec=900

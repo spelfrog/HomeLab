@@ -14,7 +14,9 @@ AutoUpdate=registry
 
 Network=immich.network
 
-PublishPort=2283:2283
+# Loopback only: caddy (host network) is the way in, as https://immich.reihungen.de.
+# Without the address the port would also answer plain http on the LAN.
+PublishPort=127.0.0.1:2283:2283
 
 # For hardware transcoding, switched on in the admin settings
 AddDevice=/dev/dri/renderD128:/dev/dri/renderD128
@@ -27,6 +29,13 @@ Environment=DB_PASSWORD=postgres
 Environment=REDIS_HOSTNAME=immich-redis
 
 Volume=/var/data/immich/library:/data:Z
+
+# core1 has 7.7 GB and no swap. The other services (homeassistant, paperless, adguard,
+# victoriametrics, immich-postgres, ...) need about 3.5 GB of it. Measured during the first
+# large import (December 2026): 2.2 GB of program memory, 4.0 GB at the peak including file
+# cache, which the kernel gives back first. With a limit, running out of memory restarts this
+# container instead of letting the kernel kill any service on the host, DNS included.
+Memory=3500m
 
 [Service]
 Restart=always
