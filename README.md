@@ -224,6 +224,9 @@ Limits:
 Runs on core1. Stores the history of Home Assistant and the metrics of
 [monitoring](#monitoring) for 7 years.
 
+Storage: about 6.5 GB per year, 45 GB for the 7 years (estimate from
+2026-12-12: 143 samples per second, 1.4 bytes per sample on disk).
+
 - On core1 the unit is in `/etc/containers/systemd/homeassistant/`.
 - `scrape.yml` and `dashboards/` go to `/var/config/victoriametrics/`.
 - The data is in `/var/data/victoriametrics`, owned by `1000:1000`.
