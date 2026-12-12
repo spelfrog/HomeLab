@@ -120,22 +120,10 @@ Two placeholders in `paperless.container` stay out of the repo:
 
 ### immich (server + machine learning + postgres + valkey)
 
-Web UI: `immich.reihungen.de`, also for scripts and the mobile app.
+Photo and video library with phone backup, at `immich.reihungen.de`.
 
-```bash
-sudo mkdir -p /var/data/immich/library /var/data/immich/postgres /etc/containers/systemd/immich
-sudo cp immich* /etc/containers/systemd/immich/
-sudo systemctl daemon-reload
-sudo systemctl start immich-server    # brings up postgres, valkey and machine learning too
-```
-
-- The first user who registers becomes the admin.
-- Hardware transcoding is off until selected in the admin page under *Video
-  transcoding settings*.
-- A new Immich major version is a manual change of the tag `v3` in
-  `immich-server.container` and `immich-machine-learning.container`.
-- If a container restarts during a large import: `journalctl -k | grep -i oom`.
-- The PhotoPrism backup is on rockrack in `/mnt/btrfs/backup/photoprism/`.
+A new Immich major version is a manual change of the tag `v3` in
+`immich-server.container` and `immich-machine-learning.container`.
 
 ### homeassistant (home assistant + otbr + matter-server)
 
