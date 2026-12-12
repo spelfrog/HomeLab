@@ -16,11 +16,16 @@ DropCapability=all
 AddCapability=SYS_RAWIO
 NoNewPrivileges=true
 ReadOnly=true
-AddDevice=/dev/sda
 
 # Only the internal SSD, and no scanning for other disks: the USB disks on core2 wake up on
 # every SMART command, even on the "are you asleep" check, so this exporter must never see them.
-# The container only gets /dev/sda; the USB disks are read once a week by system/usb-smart-read.
+# They are read once a week by system/usb-smart-read instead.
+#
+# Which disk is the SSD comes from a drop-in per host (smartctl-exporter.<host>.conf, see
+# README). It passes the SSD in by its /dev/disk/by-id name as /dev/sda, because the kernel
+# hands out sda, sdb, sdc in the order the disks answer at boot: on core2 "sda" on the host
+# can be a USB disk after a reboot. Inside the container /dev/sda is always the SSD.
+# Without the drop-in the exporter has no disk and delivers no SMART data.
 # SMART values change slowly, 5 minutes is plenty.
 Exec=--smartctl.device=/dev/sda --smartctl.interval=5m
 

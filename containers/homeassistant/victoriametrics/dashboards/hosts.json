@@ -264,28 +264,6 @@
             "{{name}}"
           ],
           "unit": "MB"
-        },
-        {
-          "title": "Network received per container",
-          "width": 6,
-          "expr": [
-            "8 * sum by (name) (rate(podman_container_net_input_total{host=\"core1\"}[2m])) / 1e6"
-          ],
-          "alias": [
-            "{{name}}"
-          ],
-          "unit": "Mbit/s"
-        },
-        {
-          "title": "Network sent per container",
-          "width": 6,
-          "expr": [
-            "8 * sum by (name) (rate(podman_container_net_output_total{host=\"core1\"}[2m])) / 1e6"
-          ],
-          "alias": [
-            "{{name}}"
-          ],
-          "unit": "Mbit/s"
         }
       ]
     },
@@ -313,28 +291,6 @@
             "{{name}}"
           ],
           "unit": "MB"
-        },
-        {
-          "title": "Network received per container",
-          "width": 6,
-          "expr": [
-            "8 * sum by (name) (rate(podman_container_net_input_total{host=\"core2\"}[2m])) / 1e6"
-          ],
-          "alias": [
-            "{{name}}"
-          ],
-          "unit": "Mbit/s"
-        },
-        {
-          "title": "Network sent per container",
-          "width": 6,
-          "expr": [
-            "8 * sum by (name) (rate(podman_container_net_output_total{host=\"core2\"}[2m])) / 1e6"
-          ],
-          "alias": [
-            "{{name}}"
-          ],
-          "unit": "Mbit/s"
         }
       ]
     }

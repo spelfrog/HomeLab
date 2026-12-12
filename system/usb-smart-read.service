@@ -4,3 +4,6 @@ Description=Read SMART data of the USB hard disks (wakes them, so only run weekl
 [Service]
 Type=oneshot
 ExecStart=/usr/local/bin/usb-smart-read
+# A reading takes about 10 seconds per disk. The script gives each disk 2 minutes; this is the
+# limit for everything else that can hang, such as pulling the image.
+TimeoutStartSec=15min
