@@ -231,7 +231,7 @@ are optional YAML under `influxdb:`. VictoriaMetrics speaks the InfluxDB write
 protocol and names each series `<measurement>_<field>`.
 
 It also collects the host and container metrics of core1 and core2 (see
-[monitoring](#monitoring-node-exporter--podman-exporter)). Its configuration
+[monitoring](#monitoring-node-exporter--podman-exporter--smartctl-exporter)). Its configuration
 lives in `homeassistant/victoriametrics/` and is mounted read-only:
 
 ```bash
@@ -271,15 +271,16 @@ Assistant's own configuration is not in this repo, it lives in
   entry there needs a Home Assistant restart, a changed file only a page
   reload.
 
-### monitoring (node exporter + podman exporter)
+### monitoring (node exporter + podman exporter + smartctl exporter)
 
-Two exporters, the same units on core1 and core2. VictoriaMetrics on core1
+Three exporters, the same units on core1 and core2. VictoriaMetrics on core1
 scrapes them (`homeassistant/victoriametrics/scrape.yml`).
 
-| Unit              | Port | Delivers                                                            |
-|-------------------|------|---------------------------------------------------------------------|
-| `node-exporter`   | 9100 | CPU, memory, file systems, disk I/O, network, temperatures          |
-| `podman-exporter` | 9882 | CPU, memory, network and disk per container, with the container name |
+| Unit                | Port | Delivers                                                             |
+|---------------------|------|----------------------------------------------------------------------|
+| `node-exporter`     | 9100 | CPU, memory, file systems, disk I/O, network, temperatures           |
+| `podman-exporter`   | 9882 | CPU, memory, network and disk per container, with the container name |
+| `smartctl-exporter` | 9633 | SMART data of the internal SSD `/dev/sda`: health, temperature, wear |
 
 ```bash
 cd containers
@@ -288,14 +289,19 @@ sudo cp monitoring/*.container /etc/containers/systemd/monitoring/
 # the podman exporter reads the root podman socket
 sudo systemctl enable --now podman.socket
 sudo systemctl daemon-reload
-sudo systemctl start node-exporter podman-exporter
+sudo systemctl start node-exporter podman-exporter smartctl-exporter
 ```
 
-Both ports are open on the LAN without a login, so that core1 can reach
+The ports are open on the LAN without a login, so that core1 can reach
 core2's exporters. They are read-only. The podman exporter only sees root
 containers, not the rootless ones on core2 (luegen).
 
-A new host needs the two units and two more targets in `scrape.yml`.
+The smartctl exporter runs as root with only the `SYS_RAWIO` capability and only
+`/dev/sda` passed in, and it does not scan for other disks. The USB disks of
+core2 are left out on purpose: their USB bridge spins the disk up for any SMART
+query, even the "are you asleep" check, so polling them would end their sleep.
+
+A new host needs the three units and three more targets in `scrape.yml`.
 
 ### caddy
 

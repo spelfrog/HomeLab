@@ -1,0 +1,31 @@
+[Unit]
+Description=Prometheus smartctl exporter (SMART data of the internal disk, scraped by VictoriaMetrics on core1)
+After=local-fs.target network-online.target
+Wants=network-online.target
+
+[Container]
+Image=quay.io/prometheuscommunity/smartctl-exporter:latest
+ContainerName=smartctl-exporter
+AutoUpdate=registry
+
+PublishPort=9633:9633
+
+# SMART commands need root and raw I/O on the device, nothing else
+User=root
+DropCapability=all
+AddCapability=SYS_RAWIO
+NoNewPrivileges=true
+ReadOnly=true
+AddDevice=/dev/sda
+
+# Only the internal SSD, and no scanning for other disks: the USB disks on core2 wake up on
+# every SMART command, even on the "are you asleep" check, so this exporter must never see them.
+# The container only gets /dev/sda. SMART values change slowly, 5 minutes is plenty.
+Exec=--smartctl.device=/dev/sda --smartctl.interval=5m
+
+[Service]
+Restart=always
+TimeoutStartSec=900
+
+[Install]
+WantedBy=multi-user.target default.target

@@ -25,3 +25,15 @@ scrape_configs:
       - targets: ["192.168.2.14:9882"]
         labels:
           host: core2
+
+  # SMART data of the internal SSDs (sda). The USB disks of core2 are left out on purpose:
+  # any SMART query wakes them from sleep.
+  - job_name: smart
+    scrape_interval: 5m
+    static_configs:
+      - targets: ["192.168.2.13:9633"]
+        labels:
+          host: core1
+      - targets: ["192.168.2.14:9633"]
+        labels:
+          host: core2

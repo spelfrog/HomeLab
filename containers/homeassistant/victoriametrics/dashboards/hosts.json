@@ -145,6 +145,78 @@
       ]
     },
     {
+      "title": "Disk health (SMART, internal SSDs)",
+      "panels": [
+        {
+          "title": "SSD temperature",
+          "width": 6,
+          "expr": [
+            "smartctl_device_temperature{temperature_type=\"current\"}"
+          ],
+          "alias": [
+            "{{host}} {{device}}"
+          ],
+          "unit": "°C"
+        },
+        {
+          "title": "SMART health check",
+          "width": 6,
+          "expr": [
+            "smartctl_device_smart_status"
+          ],
+          "alias": [
+            "{{host}} {{device}}"
+          ],
+          "description": "1 = passed, 0 = the disk reports a failure."
+        },
+        {
+          "title": "Reallocated sectors",
+          "width": 6,
+          "expr": [
+            "smartctl_device_attribute{attribute_id=\"5\",attribute_value_type=\"raw\"}"
+          ],
+          "alias": [
+            "{{host}} {{device}}"
+          ],
+          "description": "Blocks the disk replaced with spares. A rising value means the disk is wearing out."
+        },
+        {
+          "title": "Pending and uncorrectable sectors",
+          "width": 6,
+          "expr": [
+            "smartctl_device_attribute{attribute_id=\"197\",attribute_value_type=\"raw\"} or smartctl_device_attribute{attribute_id=\"198\",attribute_value_type=\"raw\"}"
+          ],
+          "alias": [
+            "{{host}} {{device}} {{attribute_name}}"
+          ],
+          "description": "Blocks the disk could not read. Anything above 0 deserves a look."
+        },
+        {
+          "title": "Spare blocks left",
+          "width": 6,
+          "expr": [
+            "smartctl_device_attribute{attribute_id=\"232\",attribute_value_type=\"raw\"}"
+          ],
+          "alias": [
+            "{{host}} {{device}}"
+          ],
+          "unit": "%",
+          "description": "Reserve the SSD keeps for replacing worn blocks (attribute 232). It starts at 100."
+        },
+        {
+          "title": "Power-on time",
+          "width": 6,
+          "expr": [
+            "smartctl_device_power_on_seconds / 3600 / 24 / 365"
+          ],
+          "alias": [
+            "{{host}} {{device}}"
+          ],
+          "unit": "years"
+        }
+      ]
+    },
+    {
       "title": "Containers on core1",
       "panels": [
         {
