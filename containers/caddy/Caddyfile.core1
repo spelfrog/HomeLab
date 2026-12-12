@@ -46,7 +46,8 @@ spoolman.reihungen.de {
 # read requests that vmui makes; writing, importing, deleting and the admin API stay closed.
 metrics.reihungen.de {
 	import cert
-	redir / /vmui/
+	# The start page opens the predefined dashboards, not the empty query page
+	redir / /vmui/#/dashboards
 	@vmui path /vmui /vmui/* /prometheus/vmui /prometheus/vmui/*
 	@read path_regexp ^(/prometheus)?/(api/v1/(query|query_range|labels|label/[^/]+/values|series|series/count|export|export/csv|metadata|status/(tsdb|top_queries|active_queries|metric_names_stats))|prettify-query|expand-with-exprs)$
 	handle @vmui {
