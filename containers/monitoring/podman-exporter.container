@@ -1,0 +1,29 @@
+[Unit]
+Description=Prometheus podman exporter (container metrics, scraped by VictoriaMetrics on core1)
+After=local-fs.target network-online.target podman.socket
+Wants=network-online.target
+Requires=podman.socket
+
+[Container]
+Image=quay.io/navidys/prometheus-podman-exporter:latest
+ContainerName=podman-exporter
+AutoUpdate=registry
+
+PublishPort=9882:9882
+
+NoNewPrivileges=true
+ReadOnly=true
+# Talks to the root podman socket of the host
+User=root
+SecurityLabelDisable=true
+Environment=CONTAINER_HOST=unix:///run/podman/podman.sock
+Volume=/run/podman/podman.sock:/run/podman/podman.sock
+# Puts the container name on every metric, not only on podman_container_info
+Exec=--collector.enhance-metrics
+
+[Service]
+Restart=always
+TimeoutStartSec=900
+
+[Install]
+WantedBy=multi-user.target default.target

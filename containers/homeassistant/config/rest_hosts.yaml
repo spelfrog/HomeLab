@@ -1,0 +1,125 @@
+# Host metrics of core1 and core2 as Home Assistant sensors, read from VictoriaMetrics.
+# Deployed as a block at the end of /var/config/homeassistant/rest.yaml, between the
+# "BEGIN host metrics" and "END host metrics" lines. The rest integration reads a single list,
+# and a second block ("rest hosts: !include ...") is ignored by it, so this cannot be its own file there.
+# Source in the repo: containers/homeassistant/config/rest_hosts.yaml
+#
+# One request per metric; VictoriaMetrics answers with one result per host (label "host").
+# A sensor becomes unavailable when its host is missing from the answer, which happens
+# about 5 minutes after an exporter stops delivering.
+# The exporters and the scrape config are described in the README, section "monitoring".
+
+# CPU usage
+- resource: "http://127.0.0.1:8428/api/v1/query"
+  params:
+    query: '100 * (1 - avg by (host) (rate(node_cpu_seconds_total{mode="idle"}[2m])))'
+  scan_interval: 60
+  timeout: 10
+  sensor:
+    - name: "core1 CPU usage"
+      unique_id: host_core1_cpu
+      value_template: "{{ (value_json.data.result | default([]) | selectattr('metric.host', 'eq', 'core1') | list | first).value[1] | float | round(1) }}"
+      availability: "{{ value_json.data.result | default([]) | selectattr('metric.host', 'eq', 'core1') | list | count > 0 }}"
+      unit_of_measurement: "%"
+      icon: mdi:cpu-64-bit
+      state_class: measurement
+    - name: "core2 CPU usage"
+      unique_id: host_core2_cpu
+      value_template: "{{ (value_json.data.result | default([]) | selectattr('metric.host', 'eq', 'core2') | list | first).value[1] | float | round(1) }}"
+      availability: "{{ value_json.data.result | default([]) | selectattr('metric.host', 'eq', 'core2') | list | count > 0 }}"
+      unit_of_measurement: "%"
+      icon: mdi:cpu-64-bit
+      state_class: measurement
+
+# Memory usage
+- resource: "http://127.0.0.1:8428/api/v1/query"
+  params:
+    query: '100 * (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)'
+  scan_interval: 60
+  timeout: 10
+  sensor:
+    - name: "core1 Memory usage"
+      unique_id: host_core1_memory
+      value_template: "{{ (value_json.data.result | default([]) | selectattr('metric.host', 'eq', 'core1') | list | first).value[1] | float | round(1) }}"
+      availability: "{{ value_json.data.result | default([]) | selectattr('metric.host', 'eq', 'core1') | list | count > 0 }}"
+      unit_of_measurement: "%"
+      icon: mdi:memory
+      state_class: measurement
+    - name: "core2 Memory usage"
+      unique_id: host_core2_memory
+      value_template: "{{ (value_json.data.result | default([]) | selectattr('metric.host', 'eq', 'core2') | list | first).value[1] | float | round(1) }}"
+      availability: "{{ value_json.data.result | default([]) | selectattr('metric.host', 'eq', 'core2') | list | count > 0 }}"
+      unit_of_measurement: "%"
+      icon: mdi:memory
+      state_class: measurement
+
+# Disk usage
+- resource: "http://127.0.0.1:8428/api/v1/query"
+  params:
+    query: '100 * (1 - node_filesystem_avail_bytes{mountpoint=~"/var|/var/mnt/media"} / node_filesystem_size_bytes{mountpoint=~"/var|/var/mnt/media"})'
+  scan_interval: 60
+  timeout: 10
+  sensor:
+    - name: "core1 Disk usage"
+      unique_id: host_core1_disk
+      value_template: "{{ (value_json.data.result | default([]) | selectattr('metric.host', 'eq', 'core1') | selectattr('metric.mountpoint', 'eq', '/var') | list | first).value[1] | float | round(1) }}"
+      availability: "{{ value_json.data.result | default([]) | selectattr('metric.host', 'eq', 'core1') | selectattr('metric.mountpoint', 'eq', '/var') | list | count > 0 }}"
+      unit_of_measurement: "%"
+      icon: mdi:harddisk
+      state_class: measurement
+    - name: "core2 Disk usage"
+      unique_id: host_core2_disk
+      value_template: "{{ (value_json.data.result | default([]) | selectattr('metric.host', 'eq', 'core2') | selectattr('metric.mountpoint', 'eq', '/var') | list | first).value[1] | float | round(1) }}"
+      availability: "{{ value_json.data.result | default([]) | selectattr('metric.host', 'eq', 'core2') | selectattr('metric.mountpoint', 'eq', '/var') | list | count > 0 }}"
+      unit_of_measurement: "%"
+      icon: mdi:harddisk
+      state_class: measurement
+    - name: "core2 Disk usage media"
+      unique_id: host_core2_disk_media
+      value_template: "{{ (value_json.data.result | default([]) | selectattr('metric.host', 'eq', 'core2') | selectattr('metric.mountpoint', 'eq', '/var/mnt/media') | list | first).value[1] | float | round(1) }}"
+      availability: "{{ value_json.data.result | default([]) | selectattr('metric.host', 'eq', 'core2') | selectattr('metric.mountpoint', 'eq', '/var/mnt/media') | list | count > 0 }}"
+      unit_of_measurement: "%"
+      icon: mdi:harddisk
+      state_class: measurement
+
+# CPU temperature
+- resource: "http://127.0.0.1:8428/api/v1/query"
+  params:
+    query: 'max by (host) (node_hwmon_temp_celsius{chip=~".*coretemp.*"})'
+  scan_interval: 60
+  timeout: 10
+  sensor:
+    - name: "core1 CPU temperature"
+      unique_id: host_core1_cpu_temperature
+      value_template: "{{ (value_json.data.result | default([]) | selectattr('metric.host', 'eq', 'core1') | list | first).value[1] | float | round(1) }}"
+      availability: "{{ value_json.data.result | default([]) | selectattr('metric.host', 'eq', 'core1') | list | count > 0 }}"
+      device_class: temperature
+      unit_of_measurement: "°C"
+      state_class: measurement
+    - name: "core2 CPU temperature"
+      unique_id: host_core2_cpu_temperature
+      value_template: "{{ (value_json.data.result | default([]) | selectattr('metric.host', 'eq', 'core2') | list | first).value[1] | float | round(1) }}"
+      availability: "{{ value_json.data.result | default([]) | selectattr('metric.host', 'eq', 'core2') | list | count > 0 }}"
+      device_class: temperature
+      unit_of_measurement: "°C"
+      state_class: measurement
+
+# Running containers
+- resource: "http://127.0.0.1:8428/api/v1/query"
+  params:
+    query: 'count by (host) (podman_container_state == 2)'
+  scan_interval: 60
+  timeout: 10
+  sensor:
+    - name: "core1 Running containers"
+      unique_id: host_core1_containers
+      value_template: "{{ (value_json.data.result | default([]) | selectattr('metric.host', 'eq', 'core1') | list | first).value[1] | int }}"
+      availability: "{{ value_json.data.result | default([]) | selectattr('metric.host', 'eq', 'core1') | list | count > 0 }}"
+      icon: mdi:docker
+      state_class: measurement
+    - name: "core2 Running containers"
+      unique_id: host_core2_containers
+      value_template: "{{ (value_json.data.result | default([]) | selectattr('metric.host', 'eq', 'core2') | list | first).value[1] | int }}"
+      availability: "{{ value_json.data.result | default([]) | selectattr('metric.host', 'eq', 'core2') | list | count > 0 }}"
+      icon: mdi:docker
+      state_class: measurement

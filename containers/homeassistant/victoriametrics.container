@@ -20,10 +20,12 @@ ReadOnly=true
 # http://127.0.0.1:8428 with its InfluxDB integration, the query UI is /vmui
 PublishPort=127.0.0.1:8428:8428
 
-Exec=-storageDataPath=/storage -retentionPeriod=7y
+# scrape.yml lists the exporters of core1 and core2, dashboards/ holds the pages of the vmui "Dashboards" tab
+Exec=-storageDataPath=/storage -retentionPeriod=7y -promscrape.config=/etc/victoriametrics/scrape.yml -vmui.customDashboardsPath=/etc/victoriametrics/dashboards -vmui.defaultTimezone=Europe/Berlin
 
 # Time series data, owned by 1000:1000
 Volume=/var/data/victoriametrics:/storage:Z
+Volume=/var/config/victoriametrics:/etc/victoriametrics:ro,Z
 
 [Service]
 Restart=always

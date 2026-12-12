@@ -1,0 +1,31 @@
+[Unit]
+Description=Prometheus node exporter (host metrics, scraped by VictoriaMetrics on core1)
+After=local-fs.target network-online.target
+Wants=network-online.target
+
+[Container]
+Image=quay.io/prometheus/node-exporter:latest
+ContainerName=node-exporter
+AutoUpdate=registry
+
+# Host network and host PID namespace, so that network and process numbers are the host's
+Network=host
+PodmanArgs=--pid=host
+
+DropCapability=all
+NoNewPrivileges=true
+ReadOnly=true
+# Reads /proc, /sys and the mounted host file systems, which SELinux labels would block
+SecurityLabelDisable=true
+
+Volume=/:/host:ro,rslave
+# Device names and models for the disk metrics
+Volume=/run/udev/data:/run/udev/data:ro
+Exec=--path.rootfs=/host --web.listen-address=:9100
+
+[Service]
+Restart=always
+TimeoutStartSec=900
+
+[Install]
+WantedBy=multi-user.target default.target

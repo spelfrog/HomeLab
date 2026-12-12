@@ -1,0 +1,27 @@
+# Scrape targets of VictoriaMetrics. Deployed to /var/config/victoriametrics/scrape.yml on core1.
+# The exporters are the units in containers/monitoring/, running on both hosts.
+# Every series gets a "host" label, which the dashboards and the Home Assistant sensors use.
+# Reload after a change without a restart: curl -X POST http://127.0.0.1:8428/-/reload
+global:
+  scrape_interval: 30s
+
+scrape_configs:
+  # Host metrics: CPU, memory, disks, file systems, network, temperatures
+  - job_name: node
+    static_configs:
+      - targets: ["192.168.2.13:9100"]
+        labels:
+          host: core1
+      - targets: ["192.168.2.14:9100"]
+        labels:
+          host: core2
+
+  # Container metrics: CPU, memory, network and disk per podman container
+  - job_name: podman
+    static_configs:
+      - targets: ["192.168.2.13:9882"]
+        labels:
+          host: core1
+      - targets: ["192.168.2.14:9882"]
+        labels:
+          host: core2

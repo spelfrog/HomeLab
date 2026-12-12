@@ -1,0 +1,246 @@
+{
+  "title": "Hosts and containers",
+  "rows": [
+    {
+      "title": "Hosts",
+      "panels": [
+        {
+          "title": "CPU usage",
+          "width": 6,
+          "expr": [
+            "100 * (1 - avg by (host) (rate(node_cpu_seconds_total{mode=\"idle\"}[2m])))"
+          ],
+          "alias": [
+            "{{host}}"
+          ],
+          "unit": "%"
+        },
+        {
+          "title": "Memory usage",
+          "width": 6,
+          "expr": [
+            "100 * (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)"
+          ],
+          "alias": [
+            "{{host}}"
+          ],
+          "unit": "%"
+        },
+        {
+          "title": "Load (5 minute average)",
+          "width": 6,
+          "expr": [
+            "node_load5"
+          ],
+          "alias": [
+            "{{host}}"
+          ],
+          "description": "Both hosts have 4 CPU cores, so a load above 4 means work is waiting."
+        },
+        {
+          "title": "CPU temperature",
+          "width": 6,
+          "expr": [
+            "max by (host) (node_hwmon_temp_celsius{chip=~\".*coretemp.*\"})"
+          ],
+          "alias": [
+            "{{host}}"
+          ],
+          "unit": "°C"
+        },
+        {
+          "title": "Network received",
+          "width": 6,
+          "expr": [
+            "8 * sum by (host) (rate(node_network_receive_bytes_total{device!~\"lo|veth.*|podman.*|tun.*|wg.*\"}[2m])) / 1e6"
+          ],
+          "alias": [
+            "{{host}}"
+          ],
+          "unit": "Mbit/s"
+        },
+        {
+          "title": "Network sent",
+          "width": 6,
+          "expr": [
+            "8 * sum by (host) (rate(node_network_transmit_bytes_total{device!~\"lo|veth.*|podman.*|tun.*|wg.*\"}[2m])) / 1e6"
+          ],
+          "alias": [
+            "{{host}}"
+          ],
+          "unit": "Mbit/s"
+        }
+      ]
+    },
+    {
+      "title": "Disks",
+      "panels": [
+        {
+          "title": "Disk space used",
+          "width": 6,
+          "expr": [
+            "100 * (1 - node_filesystem_avail_bytes{mountpoint=~\"/var|/var/mnt/.*\"} / node_filesystem_size_bytes{mountpoint=~\"/var|/var/mnt/.*\"})"
+          ],
+          "alias": [
+            "{{host}} {{mountpoint}}"
+          ],
+          "unit": "%"
+        },
+        {
+          "title": "Disk space free",
+          "width": 6,
+          "expr": [
+            "node_filesystem_avail_bytes{mountpoint=~\"/var|/var/mnt/.*\"} / 1e9"
+          ],
+          "alias": [
+            "{{host}} {{mountpoint}}"
+          ],
+          "unit": "GB"
+        },
+        {
+          "title": "Disk read",
+          "width": 6,
+          "expr": [
+            "rate(node_disk_read_bytes_total{device!~\"dm-.*|loop.*|zram.*|sr.*\"}[2m]) / 1e6"
+          ],
+          "alias": [
+            "{{host}} {{device}}"
+          ],
+          "unit": "MB/s"
+        },
+        {
+          "title": "Disk written",
+          "width": 6,
+          "expr": [
+            "rate(node_disk_written_bytes_total{device!~\"dm-.*|loop.*|zram.*|sr.*\"}[2m]) / 1e6"
+          ],
+          "alias": [
+            "{{host}} {{device}}"
+          ],
+          "unit": "MB/s"
+        },
+        {
+          "title": "Disk busy",
+          "width": 6,
+          "expr": [
+            "100 * rate(node_disk_io_time_seconds_total{device!~\"dm-.*|loop.*|zram.*|sr.*\"}[2m])"
+          ],
+          "alias": [
+            "{{host}} {{device}}"
+          ],
+          "unit": "%",
+          "description": "Share of time the disk was working on at least one request."
+        },
+        {
+          "title": "Written in total since boot",
+          "width": 6,
+          "expr": [
+            "node_disk_written_bytes_total{device!~\"dm-.*|loop.*|zram.*|sr.*\"} / 1e12"
+          ],
+          "alias": [
+            "{{host}} {{device}}"
+          ],
+          "unit": "TB"
+        }
+      ]
+    },
+    {
+      "title": "Containers on core1",
+      "panels": [
+        {
+          "title": "CPU per container",
+          "width": 6,
+          "expr": [
+            "100 * sum by (name) (rate(podman_container_cpu_seconds_total{host=\"core1\"}[2m]))"
+          ],
+          "alias": [
+            "{{name}}"
+          ],
+          "unit": "% of one core"
+        },
+        {
+          "title": "Memory per container",
+          "width": 6,
+          "expr": [
+            "sum by (name) (podman_container_mem_usage_bytes{host=\"core1\"}) / 1e6"
+          ],
+          "alias": [
+            "{{name}}"
+          ],
+          "unit": "MB"
+        },
+        {
+          "title": "Network received per container",
+          "width": 6,
+          "expr": [
+            "8 * sum by (name) (rate(podman_container_net_input_total{host=\"core1\"}[2m])) / 1e6"
+          ],
+          "alias": [
+            "{{name}}"
+          ],
+          "unit": "Mbit/s"
+        },
+        {
+          "title": "Network sent per container",
+          "width": 6,
+          "expr": [
+            "8 * sum by (name) (rate(podman_container_net_output_total{host=\"core1\"}[2m])) / 1e6"
+          ],
+          "alias": [
+            "{{name}}"
+          ],
+          "unit": "Mbit/s"
+        }
+      ]
+    },
+    {
+      "title": "Containers on core2",
+      "panels": [
+        {
+          "title": "CPU per container",
+          "width": 6,
+          "expr": [
+            "100 * sum by (name) (rate(podman_container_cpu_seconds_total{host=\"core2\"}[2m]))"
+          ],
+          "alias": [
+            "{{name}}"
+          ],
+          "unit": "% of one core"
+        },
+        {
+          "title": "Memory per container",
+          "width": 6,
+          "expr": [
+            "sum by (name) (podman_container_mem_usage_bytes{host=\"core2\"}) / 1e6"
+          ],
+          "alias": [
+            "{{name}}"
+          ],
+          "unit": "MB"
+        },
+        {
+          "title": "Network received per container",
+          "width": 6,
+          "expr": [
+            "8 * sum by (name) (rate(podman_container_net_input_total{host=\"core2\"}[2m])) / 1e6"
+          ],
+          "alias": [
+            "{{name}}"
+          ],
+          "unit": "Mbit/s"
+        },
+        {
+          "title": "Network sent per container",
+          "width": 6,
+          "expr": [
+            "8 * sum by (name) (rate(podman_container_net_output_total{host=\"core2\"}[2m])) / 1e6"
+          ],
+          "alias": [
+            "{{name}}"
+          ],
+          "unit": "Mbit/s"
+        }
+      ]
+    }
+  ]
+}

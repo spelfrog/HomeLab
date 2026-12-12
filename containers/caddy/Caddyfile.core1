@@ -40,3 +40,22 @@ spoolman.reihungen.de {
 	import cert
 	reverse_proxy localhost:7912
 }
+
+# vmui of VictoriaMetrics (query page and the dashboards from -vmui.customDashboardsPath).
+# VictoriaMetrics has no login and listens on 127.0.0.1 only. This site passes on just the
+# read requests that vmui makes; writing, importing, deleting and the admin API stay closed.
+metrics.reihungen.de {
+	import cert
+	redir / /vmui/
+	@vmui path /vmui /vmui/* /prometheus/vmui /prometheus/vmui/*
+	@read path_regexp ^(/prometheus)?/(api/v1/(query|query_range|labels|label/[^/]+/values|series|series/count|export|export/csv|metadata|status/(tsdb|top_queries|active_queries|metric_names_stats))|prettify-query|expand-with-exprs)$
+	handle @vmui {
+		reverse_proxy localhost:8428
+	}
+	handle @read {
+		reverse_proxy localhost:8428
+	}
+	handle {
+		respond "Not available through this hostname" 403
+	}
+}

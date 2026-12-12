@@ -110,6 +110,8 @@ filtering:
       answer: 192.168.2.13
     - domain: spoolman.reihungen.de
       answer: 192.168.2.13
+    - domain: metrics.reihungen.de
+      answer: 192.168.2.13
     - domain: core2.reihungen.de
       answer: 192.168.2.14
     - domain: jellyfin.reihungen.de

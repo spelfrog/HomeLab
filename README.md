@@ -230,8 +230,72 @@ and password empty. The connection can only be set in the UI; entity filters
 are optional YAML under `influxdb:`. VictoriaMetrics speaks the InfluxDB write
 protocol and names each series `<measurement>_<field>`.
 
-The query UI is reached through an ssh tunnel:
-`ssh -L 8428:127.0.0.1:8428 core@192.168.2.13`, then `http://localhost:8428/vmui`.
+It also collects the host and container metrics of core1 and core2 (see
+[monitoring](#monitoring-node-exporter--podman-exporter)). Its configuration
+lives in `homeassistant/victoriametrics/` and is mounted read-only:
+
+```bash
+cd containers/homeassistant
+sudo mkdir -p /var/config/victoriametrics
+sudo cp -r victoriametrics/scrape.yml victoriametrics/dashboards /var/config/victoriametrics/
+```
+
+| File                    | Purpose                                                        | After a change                                         |
+|-------------------------|----------------------------------------------------------------|--------------------------------------------------------|
+| `scrape.yml`            | exporters to scrape every 30 s, each with a `host` label       | copy, then `curl -X POST http://127.0.0.1:8428/-/reload` |
+| `dashboards/hosts.json` | "Hosts and containers" page in the vmui *Dashboards* tab       | copy, then reload the browser page                     |
+
+The query UI and the dashboards are at <https://metrics.reihungen.de>. The
+Caddy site passes on only the read requests that vmui makes; writing,
+importing, deleting and the admin API answer 403 there. For those use an ssh
+tunnel: `ssh -L 8428:127.0.0.1:8428 core@192.168.2.13`, then
+`http://localhost:8428`.
+
+#### Server page in Home Assistant
+
+`homeassistant/config/` holds the two files behind the *Server* dashboard
+(CPU, memory, disk, CPU temperature and running containers per host). Home
+Assistant's own configuration is not in this repo, it lives in
+`/var/config/homeassistant` on core1.
+
+- `rest_hosts.yaml`: 11 `rest` sensors that query VictoriaMetrics once a minute
+  (`sensor.core1_cpu_usage`, `sensor.core2_disk_usage_media`, ...). It is
+  deployed as a block at the end of `/var/config/homeassistant/rest.yaml`,
+  between the `BEGIN host metrics` and `END host metrics` lines: replace that
+  block, then run the action `rest.reload` (Developer tools → YAML → RESTful
+  entities). The rest integration ignores a second `rest xyz:` block, so the
+  sensors cannot be a separate include.
+- `dashboards/server.yaml`: copy to `/var/config/homeassistant/dashboards/`.
+  It is registered in `configuration.yaml` under `lovelace: dashboards:` as
+  `server-status` (`mode: yaml`, `filename: dashboards/server.yaml`); a new
+  entry there needs a Home Assistant restart, a changed file only a page
+  reload.
+
+### monitoring (node exporter + podman exporter)
+
+Two exporters, the same units on core1 and core2. VictoriaMetrics on core1
+scrapes them (`homeassistant/victoriametrics/scrape.yml`).
+
+| Unit              | Port | Delivers                                                            |
+|-------------------|------|---------------------------------------------------------------------|
+| `node-exporter`   | 9100 | CPU, memory, file systems, disk I/O, network, temperatures          |
+| `podman-exporter` | 9882 | CPU, memory, network and disk per container, with the container name |
+
+```bash
+cd containers
+sudo mkdir -p /etc/containers/systemd/monitoring
+sudo cp monitoring/*.container /etc/containers/systemd/monitoring/
+# the podman exporter reads the root podman socket
+sudo systemctl enable --now podman.socket
+sudo systemctl daemon-reload
+sudo systemctl start node-exporter podman-exporter
+```
+
+Both ports are open on the LAN without a login, so that core1 can reach
+core2's exporters. They are read-only. The podman exporter only sees root
+containers, not the rootless ones on core2 (luegen).
+
+A new host needs the two units and two more targets in `scrape.yml`.
 
 ### caddy
 
@@ -279,7 +343,7 @@ Adding a service:
 
 | Host  | Hostnames (`*.reihungen.de`)                                  |
 |-------|---------------------------------------------------------------|
-| core1 | core1 (hub), home, paperless, immich, adguard, spoolman        |
+| core1 | core1 (hub), home, paperless, immich, adguard, spoolman, metrics |
 | core2 | core2 (hub), jellyfin, jellyseerr, radarr, sonarr, prowlarr, sabnzbd, www.lügen.eu |
 
 ### luegen (www.lügen.eu)

@@ -10,5 +10,6 @@ window.HUB = {
     { name: "Immich",         url: "https://immich.reihungen.de",    icon: "immich",    desc: "Photos and videos" },
     { name: "AdGuard Home",   url: "https://adguard.reihungen.de",   icon: "adguard",   desc: "DNS and ad blocking" },
     { name: "Spoolman",       url: "https://spoolman.reihungen.de",  icon: "spoolman",  desc: "Filament spools" },
+    { name: "Metrics",        url: "https://metrics.reihungen.de",   icon: "metrics",   desc: "Host and container metrics" },
   ],
 };
