@@ -224,24 +224,18 @@ Limits:
 Runs on core1. Stores the history of Home Assistant and the metrics of
 [monitoring](#monitoring) for 7 years.
 
-On core1 the unit is in `/etc/containers/systemd/homeassistant/`:
-
-```bash
-cd containers/victoriametrics
-sudo mkdir -p /var/data/victoriametrics /var/config/victoriametrics
-sudo chown 1000:1000 /var/data/victoriametrics
-sudo cp -r scrape.yml dashboards /var/config/victoriametrics/
-sudo cp victoriametrics.container /etc/containers/systemd/homeassistant/
-sudo systemctl daemon-reload && sudo systemctl start victoriametrics
-```
+- On core1 the unit is in `/etc/containers/systemd/homeassistant/`.
+- `scrape.yml` and `dashboards/` go to `/var/config/victoriametrics/`.
+- The data is in `/var/data/victoriametrics`, owned by `1000:1000`.
 
 | File                    | Purpose                                                   | After a change                            |
 |-------------------------|-----------------------------------------------------------|-------------------------------------------|
 | `scrape.yml`            | exporters to scrape every 30 s, each with a `host` label  | copy, check, reload (commands below)      |
 | `dashboards/hosts.json` | "Hosts and containers" page in the vmui *Dashboards* tab  | copy, then reload the browser page        |
 
+Check and load a changed `scrape.yml`:
+
 ```bash
-sudo cp scrape.yml /var/config/victoriametrics/
 # reads the copied file and says "-promscrape.config is ok", or what is wrong with it
 sudo podman exec victoriametrics /victoria-metrics-prod \
   -promscrape.config=/etc/victoriametrics/scrape.yml -promscrape.config.dryRun
@@ -266,20 +260,14 @@ scrapes them (`victoriametrics/scrape.yml`).
 | `podman-exporter`   | 9882 | CPU, memory, network and disk per container, with the container name            |
 | `smartctl-exporter` | 9633 | SMART data of the internal SSD: health, temperature, wear                       |
 
-Setup on a host, here core2:
+Setup on a host:
 
-```bash
-cd containers/monitoring
-sudo mkdir -p /etc/containers/systemd/monitoring/smartctl-exporter.container.d
-sudo mkdir -p /var/lib/node-exporter/textfile
-sudo cp *.container /etc/containers/systemd/monitoring/
-# tells the smartctl exporter which disk is the internal SSD of this host
-sudo cp smartctl-exporter.core2.conf /etc/containers/systemd/monitoring/smartctl-exporter.container.d/disk.conf
-# the podman exporter reads the root podman socket
-sudo systemctl enable --now podman.socket
-sudo systemctl daemon-reload
-sudo systemctl start node-exporter podman-exporter smartctl-exporter
-```
+- `smartctl-exporter.<host>.conf` names the internal SSD, deployed as
+  `/etc/containers/systemd/monitoring/smartctl-exporter.container.d/disk.conf`.
+- node-exporter needs the folder `/var/lib/node-exporter/textfile`.
+- The podman exporter needs `sudo systemctl enable --now podman.socket`.
+
+Notes:
 
 - The ports are open on the LAN without a login, read-only.
 - The smartctl exporter must never see the USB disks of core2, every SMART
@@ -299,19 +287,13 @@ A new host needs:
 Reverse proxy with the lego certificate, one per host. `site/` is the hub page
 `core1.reihungen.de` / `core2.reihungen.de`.
 
-First deploy, here core1:
+First deploy:
 
-```bash
-sudo mkdir -p /var/config/caddy/site /etc/containers/systemd/caddy
-sudo cp Caddyfile.core1 /var/config/caddy/Caddyfile
-sudo cp -r site/index.html site/icons /var/config/caddy/site/
-sudo cp site/links.core1.js /var/config/caddy/site/links.js
-sudo cp caddy.container /etc/containers/systemd/caddy/
-sudo cp ../../system/caddy-reload.* /etc/systemd/system/
-sudo systemctl daemon-reload
-sudo systemctl start caddy.service
-sudo systemctl enable --now caddy-reload.path
-```
+- `Caddyfile.<host>` is deployed as `/var/config/caddy/Caddyfile`.
+- `site/links.<host>.js` is deployed as `/var/config/caddy/site/links.js`, next
+  to `index.html` and `icons/`.
+- `system/caddy-reload.*` reloads caddy after a new certificate:
+  `sudo systemctl enable --now caddy-reload.path`
 
 After a change:
 
@@ -417,10 +399,8 @@ Only on core2. Reads the SMART data of the USB hard disks once a week, because
 every reading wakes them.
 
 ```bash
-sudo cp usb-smart-read /usr/local/bin/ && sudo chmod 755 /usr/local/bin/usb-smart-read
+# after copying the script to /usr/local/bin/
 sudo restorecon /usr/local/bin/usb-smart-read
-sudo cp usb-smart-read.service usb-smart-read.timer /etc/systemd/system/
-sudo systemctl daemon-reload
 sudo systemctl enable --now usb-smart-read.timer
 # reading by hand, wakes the disks
 sudo systemctl start usb-smart-read.service
