@@ -15,6 +15,11 @@ scrape_configs:
       - targets: ["192.168.2.14:9100"]
         labels:
           host: core2
+    metric_relabel_configs:
+      # systemd collector: one series per service and state. Only "failed" is used (alert
+      # "service failed" in Home Assistant), the other four states are dropped.
+      - if: 'node_systemd_unit_state{state!="failed"}'
+        action: drop
 
   # Container metrics: CPU, memory, network and disk per podman container
   - job_name: podman

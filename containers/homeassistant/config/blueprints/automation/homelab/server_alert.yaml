@@ -1,0 +1,126 @@
+# Deployed to /var/config/homeassistant/blueprints/automation/homelab/server_alert.yaml on core1.
+# Used by the six "Server: ..." automations in packages/server_monitoring.yaml.
+blueprint:
+  name: Server alert by Telegram
+  description: >-
+    Sends one message when the alert sensor has reported problems for some time, one when
+    the list of problems changes, and one when it is over. The sensor's state is the number
+    of problems, its attribute "result" the answer of VictoriaMetrics with one entry per
+    problem (label "problem" is the text that is sent).
+  domain: automation
+  input:
+    sensor:
+      name: Alert sensor
+      selector:
+        entity:
+          filter:
+            domain: sensor
+    title:
+      name: Title of the message
+      selector:
+        text:
+    delay:
+      name: How long a problem (or a changed list) has to last before it is sent
+      default:
+        minutes: 5
+      selector:
+        duration:
+    clear_delay:
+      name: How long the sensor has to stay at 0 before the all-clear is sent
+      default:
+        minutes: 10
+      selector:
+        duration:
+    hosts_sensor:
+      name: Alert sensor "hosts"
+      description: >-
+        No all-clear is sent while this sensor reports a host that delivers no data. The
+        problems of that host are then missing from every answer, not solved.
+      default: sensor.server_alert_hosts
+      selector:
+        entity:
+          filter:
+            domain: sensor
+    notify_entity:
+      name: Who gets the message
+      default: notify.raphael
+      selector:
+        entity:
+          filter:
+            domain: notify
+
+# One run lasts from the first message to the all-clear. Triggers during a run are ignored.
+mode: single
+max_exceeded: silent
+
+trigger_variables:
+  sensor: !input sensor
+variables:
+  sensor: !input sensor
+  hosts_sensor: !input hosts_sensor
+  title: !input title
+
+triggers:
+  # An unavailable sensor counts as "no problem" here, so a problem that is there when the
+  # sensor comes back (Home Assistant start, rest.reload) is sent after the delay as well.
+  - trigger: template
+    value_template: "{{ states(sensor) | int(0) > 0 }}"
+    for: !input delay
+  # The trigger above only fires on a change. These two cover a problem that already exists
+  # when the automation is loaded: after a start of Home Assistant, and after a reload of a
+  # changed automation. Both end a run that was waiting, so the problem is sent once more.
+  - trigger: homeassistant
+    event: start
+  - trigger: event
+    event_type: automation_reloaded
+
+conditions:
+  - condition: template
+    value_template: "{{ states(sensor) | int(0) > 0 }}"
+
+actions:
+  - variables:
+      reported: "{{ state_attr(sensor, 'result') | default([], true) | map(attribute='metric.problem') | sort | list }}"
+  - action: notify.send_message
+    target:
+      entity_id: !input notify_entity
+    data:
+      message: "Server: {{ title }}\n{{ reported | join('\n') }}"
+
+  - repeat:
+      sequence:
+        - wait_for_trigger:
+            # Over: no problems, and for long enough that a value around the threshold or a
+            # service that is restarting does not produce a message per swing.
+            # "unavailable" is not 0, so a missing answer never counts as solved.
+            - trigger: template
+              id: over
+              value_template: "{{ states(sensor) == '0' and states(hosts_sensor) == '0' }}"
+              for: !input clear_delay
+            # Still problems, but other ones than in the last message
+            - trigger: template
+              id: changed
+              value_template: >-
+                {{ states(sensor) | int(0) > 0
+                   and state_attr(sensor, 'result') | default([], true) | map(attribute='metric.problem') | sort | list != reported }}
+              for: !input delay
+        - if:
+            - condition: template
+              value_template: "{{ wait.trigger.id == 'changed' }}"
+          then:
+            - variables:
+                reported: "{{ state_attr(sensor, 'result') | default([], true) | map(attribute='metric.problem') | sort | list }}"
+            - action: notify.send_message
+              target:
+                entity_id: !input notify_entity
+              data:
+                message: "Server: {{ title }} (geändert)\n{{ reported | join('\n') }}"
+      until:
+        - condition: template
+          value_template: "{{ wait.trigger.id == 'over' }}"
+
+  - action: notify.send_message
+    target:
+      entity_id: !input notify_entity
+    data:
+      message: "Server: Entwarnung für „{{ title }}“"

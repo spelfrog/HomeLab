@@ -23,7 +23,10 @@ Volume=/:/host:ro,rslave
 Volume=/run/udev/data:/run/udev/data:ro
 # Metrics written by scripts on the host as *.prom files, on core2 by system/usb-smart-read
 Volume=/var/lib/node-exporter/textfile:/textfile:ro
-Exec=--path.rootfs=/host --web.listen-address=:9100 --collector.textfile.directory=/textfile
+# systemd collector: which services failed and how often each was restarted. That is what the
+# "service failed" alert in Home Assistant reads. It asks systemd over D-Bus, read-only.
+Volume=/run/dbus/system_bus_socket:/var/run/dbus/system_bus_socket:ro
+Exec=--path.rootfs=/host --web.listen-address=:9100 --collector.textfile.directory=/textfile --collector.systemd --collector.systemd.unit-include=.+[.]service --collector.systemd.enable-restarts-metrics
 
 [Service]
 Restart=always

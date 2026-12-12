@@ -1,0 +1,356 @@
+# Server monitoring in Home Assistant: the sensors of the "Server" dashboard and the Telegram
+# alerts for core1 and core2. Everything is read from VictoriaMetrics on core1.
+#
+# Deployed as a whole file to /var/config/homeassistant/packages/server_monitoring.yaml
+# (configuration.yaml: "homeassistant: packages: !include_dir_named packages").
+# After a change: copy the file, then run the actions rest.reload and automation.reload.
+# The alert logic is in blueprints/automation/homelab/server_alert.yaml.
+# The exporters and the scrape config are described in the README, section "monitoring".
+
+rest:
+  # ---------------------------------------------------------------------------------------
+  # Dashboard sensors: one query per value, the answer has exactly one result.
+  # A sensor is unavailable while the answer is empty, which happens about 5 minutes after
+  # an exporter stops delivering.
+  # ---------------------------------------------------------------------------------------
+  - resource: &victoriametrics "http://127.0.0.1:8428/api/v1/query"
+    params:
+      query: '100 * (1 - avg(rate(node_cpu_seconds_total{host="core1", mode="idle"}[2m])))'
+    scan_interval: 60
+    sensor:
+      - name: "core1 CPU usage"
+        unique_id: host_core1_cpu
+        value_template: &value "{{ value_json.data.result[0].value[1] | float | round(1) }}"
+        availability: &has_value "{{ value_json.data.result | default([]) | count > 0 }}"
+        unit_of_measurement: "%"
+        icon: mdi:cpu-64-bit
+        state_class: measurement
+  - resource: *victoriametrics
+    params:
+      query: '100 * (1 - avg(rate(node_cpu_seconds_total{host="core2", mode="idle"}[2m])))'
+    scan_interval: 60
+    sensor:
+      - name: "core2 CPU usage"
+        unique_id: host_core2_cpu
+        value_template: *value
+        availability: *has_value
+        unit_of_measurement: "%"
+        icon: mdi:cpu-64-bit
+        state_class: measurement
+
+  - resource: *victoriametrics
+    params:
+      query: '100 * (1 - node_memory_MemAvailable_bytes{host="core1"} / node_memory_MemTotal_bytes{host="core1"})'
+    scan_interval: 60
+    sensor:
+      - name: "core1 Memory usage"
+        unique_id: host_core1_memory
+        value_template: *value
+        availability: *has_value
+        unit_of_measurement: "%"
+        icon: mdi:memory
+        state_class: measurement
+  - resource: *victoriametrics
+    params:
+      query: '100 * (1 - node_memory_MemAvailable_bytes{host="core2"} / node_memory_MemTotal_bytes{host="core2"})'
+    scan_interval: 60
+    sensor:
+      - name: "core2 Memory usage"
+        unique_id: host_core2_memory
+        value_template: *value
+        availability: *has_value
+        unit_of_measurement: "%"
+        icon: mdi:memory
+        state_class: measurement
+
+  - resource: *victoriametrics
+    params:
+      query: '100 * (1 - node_filesystem_avail_bytes{host="core1", mountpoint="/var"} / node_filesystem_size_bytes{host="core1", mountpoint="/var"})'
+    scan_interval: 60
+    sensor:
+      - name: "core1 Disk usage"
+        unique_id: host_core1_disk
+        value_template: *value
+        availability: *has_value
+        unit_of_measurement: "%"
+        icon: mdi:harddisk
+        state_class: measurement
+  - resource: *victoriametrics
+    params:
+      query: '100 * (1 - node_filesystem_avail_bytes{host="core2", mountpoint="/var"} / node_filesystem_size_bytes{host="core2", mountpoint="/var"})'
+    scan_interval: 60
+    sensor:
+      - name: "core2 Disk usage"
+        unique_id: host_core2_disk
+        value_template: *value
+        availability: *has_value
+        unit_of_measurement: "%"
+        icon: mdi:harddisk
+        state_class: measurement
+  - resource: *victoriametrics
+    params:
+      query: '100 * (1 - node_filesystem_avail_bytes{host="core2", mountpoint="/var/mnt/media"} / node_filesystem_size_bytes{host="core2", mountpoint="/var/mnt/media"})'
+    scan_interval: 60
+    sensor:
+      - name: "core2 Disk usage media"
+        unique_id: host_core2_disk_media
+        value_template: *value
+        availability: *has_value
+        unit_of_measurement: "%"
+        icon: mdi:harddisk
+        state_class: measurement
+
+  - resource: *victoriametrics
+    params:
+      query: 'max(node_hwmon_temp_celsius{host="core1", chip=~".*coretemp.*"})'
+    scan_interval: 60
+    sensor:
+      - name: "core1 CPU temperature"
+        unique_id: host_core1_cpu_temperature
+        value_template: *value
+        availability: *has_value
+        device_class: temperature
+        unit_of_measurement: "°C"
+        state_class: measurement
+  - resource: *victoriametrics
+    params:
+      query: 'max(node_hwmon_temp_celsius{host="core2", chip=~".*coretemp.*"})'
+    scan_interval: 60
+    sensor:
+      - name: "core2 CPU temperature"
+        unique_id: host_core2_cpu_temperature
+        value_template: *value
+        availability: *has_value
+        device_class: temperature
+        unit_of_measurement: "°C"
+        state_class: measurement
+
+  - resource: *victoriametrics
+    params:
+      query: 'count(podman_container_state{host="core1"} == 2)'
+    scan_interval: 60
+    sensor:
+      - name: "core1 Running containers"
+        unique_id: host_core1_containers
+        value_template: &whole_number "{{ value_json.data.result[0].value[1] | int }}"
+        availability: *has_value
+        icon: mdi:docker
+        state_class: measurement
+  - resource: *victoriametrics
+    params:
+      query: 'count(podman_container_state{host="core2"} == 2)'
+    scan_interval: 60
+    sensor:
+      - name: "core2 Running containers"
+        unique_id: host_core2_containers
+        value_template: *whole_number
+        availability: *has_value
+        icon: mdi:docker
+        state_class: measurement
+
+  # ---------------------------------------------------------------------------------------
+  # Alert sensors, one per automation below.
+  #
+  # Each query returns one result per problem and nothing when all is well. The thresholds
+  # are here and nowhere else (the gauges in dashboards/server.yaml turn red at the same
+  # values). label_join builds the text of the message as label "problem".
+  # State = number of problems, attribute "result" = the answer, which the blueprint reads.
+  # A new disk, mount, host or service is covered without a change.
+  #
+  # The sensor is unavailable when VictoriaMetrics does not answer. A host that delivers no
+  # data has no results at all, so it looks healthy in five of the six queries; that case is
+  # the "hosts" alert, and the blueprint holds back every all-clear while it is active.
+  # ---------------------------------------------------------------------------------------
+
+  # An exporter (node, podman, smart) of a host cannot be scraped
+  - resource: *victoriametrics
+    params:
+      query: >-
+        label_join(up == 0, "problem", " ", "host", "job")
+    scan_interval: 60
+    sensor:
+      - name: "Server alert hosts"
+        unique_id: server_alert_hosts
+        value_template: &problem_count "{{ value_json.data.result | count }}"
+        availability: &answered "{{ value_json.status | default('') == 'success' }}"
+        json_attributes_path: "$.data"
+        json_attributes: &problems
+          - result
+        icon: mdi:server-network-off
+
+  # /var or anything mounted below /var/mnt is more than 90 % full,
+  # or the media volume of core2 is not mounted although core2 delivers data
+  - resource: *victoriametrics
+    params:
+      query: >-
+        label_join(
+          label_set(
+            max by (host, mountpoint) (
+              100 * (1 - node_filesystem_avail_bytes{mountpoint=~"/var|/var/mnt/.*"}
+                       / node_filesystem_size_bytes{mountpoint=~"/var|/var/mnt/.*"})
+            ) > 90,
+            "what", "über 90 % voll")
+          or
+          label_set(
+            absent(node_filesystem_size_bytes{host="core2", mountpoint="/var/mnt/media"})
+              and on (host) (up{job="node"} == 1),
+            "what", "nicht eingehängt"),
+          "problem", " ", "host", "mountpoint", "what")
+    scan_interval: 60
+    sensor:
+      - name: "Server alert disk space"
+        unique_id: server_alert_disk_space
+        value_template: *problem_count
+        availability: *answered
+        json_attributes_path: "$.data"
+        json_attributes: *problems
+        icon: mdi:harddisk-remove
+
+  # CPU temperature above 85 °C
+  - resource: *victoriametrics
+    params:
+      query: >-
+        label_join(
+          max by (host) (node_hwmon_temp_celsius{chip=~".*coretemp.*"}) > 85,
+          "problem", " ", "host")
+    scan_interval: 60
+    sensor:
+      - name: "Server alert CPU temperature"
+        unique_id: server_alert_cpu_temperature
+        value_template: *problem_count
+        availability: *answered
+        json_attributes_path: "$.data"
+        json_attributes: *problems
+        icon: mdi:thermometer-alert
+
+  # A disk fails its own SMART health check, or has bad sectors
+  # (attributes 5 reallocated + 197 pending + 198 uncorrectable).
+  # The SSDs are read every 5 minutes, the USB disks of core2 once a week (system/usb-smart-read).
+  - resource: *victoriametrics
+    params:
+      query: >-
+        label_join(
+          label_set(
+            max by (host, device) (smartctl_device_smart_status) == 0,
+            "what", "SMART-Status fehlgeschlagen")
+          or
+          label_set(
+            sum by (host, device) (
+              smartctl_device_attribute{attribute_value_type="raw", attribute_id=~"5|197|198"}
+            ) > 0,
+            "what", "hat defekte Sektoren"),
+          "problem", " ", "host", "device", "what")
+    scan_interval: 60
+    sensor:
+      - name: "Server alert SMART"
+        unique_id: server_alert_smart
+        value_template: *problem_count
+        availability: *answered
+        json_attributes_path: "$.data"
+        json_attributes: *problems
+        icon: mdi:harddisk-remove
+
+  # A systemd service is in the state "failed", or was restarted more than 3 times within
+  # 15 minutes. Containers are services too (Quadlet), so this covers a container that
+  # cannot start or keeps crashing, and jobs like lego or usb-smart-read that end with an error.
+  # A service that was stopped by hand is not a problem.
+  - resource: *victoriametrics
+    params:
+      query: >-
+        label_join(
+          label_set(
+            max by (host, name) (node_systemd_unit_state{state="failed"}) == 1,
+            "what", "fehlgeschlagen")
+          or
+          label_set(
+            max by (host, name) (increase(node_systemd_service_restart_total[15m])) > 3,
+            "what", "startet immer wieder neu"),
+          "problem", " ", "host", "name", "what")
+    scan_interval: 60
+    sensor:
+      - name: "Server alert services"
+        unique_id: server_alert_services
+        value_template: *problem_count
+        availability: *answered
+        json_attributes_path: "$.data"
+        json_attributes: *problems
+        icon: mdi:cog-off
+
+  # The last good SMART reading of a USB disk of core2 is older than 9 days (it is weekly)
+  - resource: *victoriametrics
+    params:
+      query: >-
+        label_join(
+          (time() - usb_smart_last_read_timestamp_seconds) / 86400 > 9,
+          "problem", " ", "host", "device", "serial_number")
+    scan_interval: 60
+    sensor:
+      - name: "Server alert USB SMART reading"
+        unique_id: server_alert_usb_smart_reading
+        value_template: *problem_count
+        availability: *answered
+        json_attributes_path: "$.data"
+        json_attributes: *problems
+        icon: mdi:calendar-alert
+
+# The six alerts. Each sends to notify.raphael when its sensor has reported problems for
+# 5 minutes, when the list of problems changes, and when the sensor was back at 0 for
+# 10 minutes. Details in the blueprint.
+automation:
+  - id: server_alert_hosts
+    alias: "Server: Host meldet keine Daten"
+    description: Ein Exporter (node, podman, smart) von core1 oder core2 liefert seit 5 Minuten keine Daten.
+    use_blueprint:
+      path: homelab/server_alert.yaml
+      input:
+        sensor: sensor.server_alert_hosts
+        title: Host meldet keine Daten
+
+  - id: server_alert_disk_space
+    alias: "Server: Festplatte fast voll"
+    description: /var oder eine Platte unter /var/mnt ist über 90 % voll, oder die Medienplatte von core2 ist nicht eingehängt.
+    use_blueprint:
+      path: homelab/server_alert.yaml
+      input:
+        sensor: sensor.server_alert_disk_space
+        title: Festplatte fast voll
+
+  - id: server_alert_cpu_temperature
+    alias: "Server: CPU zu heiß"
+    description: CPU-Temperatur seit 10 Minuten über 85 °C.
+    use_blueprint:
+      path: homelab/server_alert.yaml
+      input:
+        sensor: sensor.server_alert_cpu_temperature
+        title: CPU über 85 °C
+        delay:
+          minutes: 10
+
+  - id: server_alert_smart
+    alias: "Server: SMART-Problem"
+    description: Eine Festplatte besteht ihren SMART-Selbsttest nicht oder hat defekte Sektoren. Welche Platte sdb oder sdc ist, zeigt lsblk -o NAME,SERIAL auf core2.
+    use_blueprint:
+      path: homelab/server_alert.yaml
+      input:
+        sensor: sensor.server_alert_smart
+        title: SMART-Problem
+
+  # The id dates from when this alert watched containers. It stays, because the label and
+  # the category of the automation in Home Assistant hang on it.
+  - id: server_alert_containers
+    alias: "Server: Dienst fehlgeschlagen"
+    description: Ein systemd-Dienst (auch jeder Container) ist fehlgeschlagen oder wurde in 15 Minuten mehr als 3-mal neu gestartet.
+    use_blueprint:
+      path: homelab/server_alert.yaml
+      input:
+        sensor: sensor.server_alert_services
+        title: Dienst fehlgeschlagen
+
+  - id: server_alert_usb_smart_reading
+    alias: "Server: SMART-Messung der USB-Platten fehlt"
+    description: Die letzte gelungene SMART-Messung einer USB-Platte von core2 ist älter als 9 Tage.
+    use_blueprint:
+      path: homelab/server_alert.yaml
+      input:
+        sensor: sensor.server_alert_usb_smart_reading
+        title: SMART-Messung der USB-Platten fehlt
